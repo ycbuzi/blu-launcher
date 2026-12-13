@@ -34,6 +34,15 @@ If Windows says "Access is denied" when starting a fresh build, a Defender attac
 - **Games**: pick each game's executable in the launcher. An AnyPS5 game folder needs `app0\` and `libs\` beside the executable.
 - **Settings** go to `%LOCALAPPDATA%\blu\launcher-settings.txt`. Set `BLU_HOME` to keep them somewhere else. Logs go to `logs\`, and mods to `mods\`, under the same folder.
 - **Discord card**: optional. Paste your own Discord Application ID on the Tools tab.
+- **First start**: with no settings file yet, a setup window asks where `blu.exe` and the games are. Tools > Setup brings it back.
+
+## Features
+
+- **Library**: the Xbox game, the PS5 game and any number of added AnyPS5 games. Each PS5 game keeps its own options.
+- **Live view**: state, FPS, video and game memory, memory room, shaders and run time while the game runs; banners for known problems (missing DLSS files, incomplete game files, low memory).
+- **Runs tab**: one line per finished run (time, exit code, average and lowest FPS, video memory peak, error and warning counts) from `logs\runs.csv`, and a log viewer with an errors-only view and a crash summary to copy into a bug report.
+- **Mods tab** (Xbox): turn DLL mods and file mods on and off without deleting anything.
+- **Tools tab**: check this PC, sum up the last run, setup, folders and the Discord card.
 
 `BLU Launcher.exe --play` starts the selected game with its saved settings.
 

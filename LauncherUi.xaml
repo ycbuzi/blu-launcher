@@ -41,6 +41,7 @@
     </Style>
     <Style x:Key="StatName" TargetType="TextBlock">
       <Setter Property="Foreground" Value="{StaticResource Dim}"/>
+      <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
       <Setter Property="FontSize" Value="11.5"/>
     </Style>
     <Style x:Key="StatValue" TargetType="TextBlock">
@@ -356,8 +357,8 @@
             <Grid Margin="0,4,0,10">
               <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <ComboBox x:Name="EditionBox" Margin="0,0,6,0"/>
-              <Button x:Name="AddGameButton" Grid.Column="1" Style="{StaticResource Btn}" Content="Add" Padding="12,6" ToolTip="Add any staged AnyPS5 game executable to the library."/>
-              <Button x:Name="RemoveGameButton" Grid.Column="2" Style="{StaticResource Btn}" Content="−" Padding="10,6" Margin="6,0,0,0" ToolTip="Remove the selected AnyPS5 game from the library."/>
+              <Button x:Name="AddGameButton" Grid.Column="1" Style="{StaticResource Btn}" Content="Add" Padding="12,6" Margin="0" ToolTip="Add any staged AnyPS5 game executable to the library."/>
+              <Button x:Name="RemoveGameButton" Grid.Column="2" Style="{StaticResource Btn}" Content="−" Padding="12,6" Margin="6,0,0,0" ToolTip="Remove the selected AnyPS5 game from the library."/>
             </Grid>
             <Button x:Name="PlayButton" Style="{StaticResource AccentBtn}" Height="60" Margin="0,0,0,12"
                     FontSize="20" FontWeight="SemiBold" Content="PLAY" HorizontalContentAlignment="Center"/>
@@ -421,7 +422,7 @@
               <CheckBox x:Name="PreloadBox" Content="Make all shaders first (about 10 min)" Margin="0,8,0,4"
                         ToolTip="Builds every shader before the game starts. blu.exe already does this by itself after a new build."/>
               <TextBlock Text="Extra switches, one BLU_NAME=value a line" Style="{StaticResource Note}" Margin="2,8,0,0"/>
-              <TextBox x:Name="ExtraBox" Height="74" AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto"
+              <TextBox x:Name="ExtraBox" Height="74" VerticalContentAlignment="Top" AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto"
                        FontFamily="Cascadia Mono, Consolas" FontSize="12"/>
               <TextBlock Text="Command line" Style="{StaticResource Note}" Margin="2,8,0,0"/>
               <TextBox x:Name="CommandBox" IsReadOnly="True" TextWrapping="Wrap" Foreground="{StaticResource Dim}"
@@ -430,9 +431,9 @@
 
             <WrapPanel Margin="0,14,0,10">
               <Button x:Name="ResetButton" Style="{StaticResource Btn}" Content="Reset to this PC's best"/>
-              <Button x:Name="SmoothButton" Style="{StaticResource Btn}" Margin="8,0,0,0" Content="Smooth (about 60 fps)"
+              <Button x:Name="SmoothButton" Style="{StaticResource Btn}" Content="Smooth (about 60 fps)"
                       ToolTip="Series S profile with DLSS frame generation 2x: 28 to 37 frames rendered (56 to 74 shown) by place, the fewest stutters, 7.9 of 11.2 GB video memory (RTX 4070 SUPER, 2026-12-02). Softer picture."/>
-              <Button x:Name="SharpFgButton" Style="{StaticResource Btn}" Margin="8,0,0,0" Content="Sharp + frame gen (about 58 fps)"
+              <Button x:Name="SharpFgButton" Style="{StaticResource Btn}" Content="Sharp + frame gen (about 58 fps)"
                       ToolTip="Series X profile with DLSS frame generation 2x and Reflex off: about 29 frames rendered, 58 shown, 9.0 of 11.2 GB video memory (RTX 4070 SUPER, 2026-12-02). Sharper picture, a little more input lag."/>
             </WrapPanel>
             <TextBlock Style="{StaticResource Note}" Text="In the game: F1 opens the settings menu (what it saves wins over these), F3 shows stats."/>
@@ -441,7 +442,7 @@
               <TextBlock Style="{StaticResource Head}" Text="AnyPS5"/>
               <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Text="Experimental boot. The latest tested build reached shader compilation and stopped before gameplay."/>
               <TextBlock Style="{StaticResource RowLabel}" Text="Game executable"/>
-              <DockPanel><Button x:Name="PsBrowse" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Browse"/>
+              <DockPanel><Button x:Name="PsBrowse" DockPanel.Dock="Right" Style="{StaticResource Btn}" Margin="8,0,0,0" Content="Browse"/>
                 <TextBox x:Name="PsGame"/></DockPanel>
               <StackPanel x:Name="PsFields"/>
             </StackPanel>
@@ -457,14 +458,14 @@
           <RowDefinition Height="Auto"/>
           <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
-        <UniformGrid Rows="1" Columns="7" Margin="0,0,-10,0">
-          <Border Style="{StaticResource Stat}"><StackPanel><TextBlock Style="{StaticResource StatName}" Text="State"/><TextBlock x:Name="StateValue" Style="{StaticResource StatValue}"/></StackPanel></Border>
-          <Border Style="{StaticResource Stat}" ToolTip="Frames a second over the last 10 s."><StackPanel><TextBlock Style="{StaticResource StatName}" Text="FPS"/><TextBlock x:Name="FpsValue" Style="{StaticResource StatValue}"/></StackPanel></Border>
-          <Border Style="{StaticResource Stat}" x:Name="VramCard" ToolTip="The card's own memory in use. Over what Windows lets the game have, for long, hangs the GPU."><StackPanel><TextBlock Style="{StaticResource StatName}" Text="Video memory"/><TextBlock x:Name="VramValue" Style="{StaticResource StatValue}"/></StackPanel></Border>
-          <Border Style="{StaticResource Stat}" ToolTip="The game's own RAM."><StackPanel><TextBlock Style="{StaticResource StatName}" Text="Game memory"/><TextBlock x:Name="MemValue" Style="{StaticResource StatValue}"/></StackPanel></Border>
-          <Border Style="{StaticResource Stat}" ToolTip="What Windows can still hand out (RAM and page file). The world needs about 24 GB while it loads."><StackPanel><TextBlock Style="{StaticResource StatName}" Text="Memory room"/><TextBlock x:Name="CommitValue" Style="{StaticResource StatValue}"/></StackPanel></Border>
-          <Border Style="{StaticResource Stat}" ToolTip="Shaders built this run: many on a first start, few after."><StackPanel><TextBlock Style="{StaticResource StatName}" Text="Shaders"/><TextBlock x:Name="ShaderValue" Style="{StaticResource StatValue}"/></StackPanel></Border>
-          <Border Style="{StaticResource Stat}"><StackPanel><TextBlock Style="{StaticResource StatName}" Text="Run time"/><TextBlock x:Name="TimeValue" Style="{StaticResource StatValue}"/></StackPanel></Border>
+        <UniformGrid Rows="1" Margin="0,0,-10,0">
+          <Border Style="{StaticResource Stat}"><StackPanel><TextBlock Style="{StaticResource StatName}" Text="State"/><Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Height="30"><TextBlock x:Name="StateValue" Style="{StaticResource StatValue}"/></Viewbox></StackPanel></Border>
+          <Border Style="{StaticResource Stat}" ToolTip="Frames a second over the last 10 s."><StackPanel><TextBlock Style="{StaticResource StatName}" Text="FPS"/><Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Height="30"><TextBlock x:Name="FpsValue" Style="{StaticResource StatValue}"/></Viewbox></StackPanel></Border>
+          <Border Style="{StaticResource Stat}" x:Name="VramCard" ToolTip="The card's own memory in use. Over what Windows lets the game have, for long, hangs the GPU."><StackPanel><TextBlock Style="{StaticResource StatName}" Text="Video memory"/><Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Height="30"><TextBlock x:Name="VramValue" Style="{StaticResource StatValue}"/></Viewbox></StackPanel></Border>
+          <Border Style="{StaticResource Stat}" ToolTip="The game's own RAM."><StackPanel><TextBlock Style="{StaticResource StatName}" Text="Game memory"/><Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Height="30"><TextBlock x:Name="MemValue" Style="{StaticResource StatValue}"/></Viewbox></StackPanel></Border>
+          <Border Style="{StaticResource Stat}" ToolTip="What Windows can still hand out (RAM and page file). The world needs about 24 GB while it loads."><StackPanel><TextBlock Style="{StaticResource StatName}" Text="Memory room"/><Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Height="30"><TextBlock x:Name="CommitValue" Style="{StaticResource StatValue}"/></Viewbox></StackPanel></Border>
+          <Border Style="{StaticResource Stat}" ToolTip="Shaders built this run: many on a first start, few after."><StackPanel><TextBlock Style="{StaticResource StatName}" Text="Shaders"/><Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Height="30"><TextBlock x:Name="ShaderValue" Style="{StaticResource StatValue}"/></Viewbox></StackPanel></Border>
+          <Border Style="{StaticResource Stat}"><StackPanel><TextBlock Style="{StaticResource StatName}" Text="Run time"/><Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Height="30"><TextBlock x:Name="TimeValue" Style="{StaticResource StatValue}"/></Viewbox></StackPanel></Border>
         </UniformGrid>
 
         <Border x:Name="Banner" Grid.Row="1" Visibility="Collapsed" CornerRadius="12" Padding="14,10" Margin="0,12,0,0">
@@ -474,6 +475,7 @@
         <Border Grid.Row="2" Background="#10FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="4" HorizontalAlignment="Left" Margin="0,14,0,12">
           <StackPanel Orientation="Horizontal">
             <RadioButton x:Name="TabActivity" Style="{StaticResource Tab}" Content="Activity" IsChecked="True"/>
+            <RadioButton x:Name="TabRuns" Style="{StaticResource Tab}" Content="Runs"/>
             <RadioButton x:Name="TabMods" Style="{StaticResource Tab}" Content="Mods"/>
             <RadioButton x:Name="TabTools" Style="{StaticResource Tab}" Content="Tools"/>
           </StackPanel>
@@ -522,6 +524,37 @@
             </Grid>
           </Border>
 
+          <Border x:Name="RunsPage" Style="{StaticResource Card}" Visibility="Collapsed" Padding="20,12,20,16">
+            <Grid>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+              </Grid.RowDefinitions>
+              <DockPanel Grid.Row="0">
+                <Button x:Name="RefreshRunsButton" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Refresh"/>
+                <TextBlock Style="{StaticResource Head}" Text="LAST RUNS" VerticalAlignment="Center"/>
+              </DockPanel>
+              <TextBox x:Name="RunsTable" Grid.Row="1" Height="130" IsReadOnly="True" VerticalContentAlignment="Top" FontFamily="Cascadia Mono, Consolas" FontSize="12"
+                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
+              <DockPanel Grid.Row="2" Margin="0,12,0,8">
+                <TextBlock Style="{StaticResource Head}" Text="LOGS" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                <ComboBox x:Name="LogFilter" Width="190" VerticalAlignment="Center"/>
+                <Button x:Name="LogCopyButton" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Copy crash summary"/>
+                <Button x:Name="LogOpenButton" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Open in Notepad"/>
+                <Border/>
+              </DockPanel>
+              <Grid Grid.Row="3">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="230"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <ListBox x:Name="LogList" Grid.Column="0" Background="#28070910" Foreground="{StaticResource Fore}" BorderBrush="#1CFFFFFF"
+                         FontFamily="Cascadia Mono, Consolas" FontSize="11.5" Margin="0,0,10,0" Padding="4" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                <TextBox x:Name="LogView" Grid.Column="1" IsReadOnly="True" VerticalContentAlignment="Top" FontFamily="Cascadia Mono, Consolas" FontSize="11.5"
+                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" TextWrapping="NoWrap"/>
+              </Grid>
+            </Grid>
+          </Border>
+
           <Border x:Name="ToolsPage" Style="{StaticResource Card}" Visibility="Collapsed" Padding="22,10,22,18">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
               <StackPanel>
@@ -529,6 +562,10 @@
                 <WrapPanel>
                   <Button x:Name="CheckPcButton" Style="{StaticResource Btn}" Content="Check this PC"/>
                   <Button x:Name="LastRunButton" Style="{StaticResource Btn}" Content="Sum up the last run"/>
+                </WrapPanel>
+                <TextBlock Style="{StaticResource Head}" Text="SETUP"/>
+                <WrapPanel>
+                  <Button x:Name="SetupButton" Style="{StaticResource Btn}" Content="Runtime and game paths..."/>
                 </WrapPanel>
                 <TextBlock Style="{StaticResource Head}" Text="FOLDERS"/>
                 <WrapPanel>

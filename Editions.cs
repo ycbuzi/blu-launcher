@@ -18,6 +18,7 @@ partial class BluLauncher
         public string Name;
         public string Path;
         public bool Xbox;
+        public Dictionary<string, string> Options;   // PS5 games: ANYPS5_* values and "extra", per game
         public override string ToString() { return Name; }
     }
 
@@ -27,6 +28,8 @@ partial class BluLauncher
     Mutex gameSlot;
     bool runPs5;
     bool libraryReady;
+    LibraryGame shownGame;       // the game whose PS5 options the fields show
+    Dictionary<string, string> psDefaults;
 
     bool IsPs5 { get { return editionBox.SelectedIndex > 0; } }
     string GamePath { get { return (IsPs5 ? psGame : gameBox).Text.Trim(); } }
@@ -55,7 +58,7 @@ partial class BluLauncher
         AddPsSlider("ANYPS5_SHARPNESS", "Sharpness", "RCAS sharpness from 0 (off) to 1 (maximum).", 0.0, 1.0, 0.1);
         AddPsField("ANYPS5_FPS_LIMIT", "FPS cap", "0 disables the cap; otherwise use 10 to 1000.");
         AddPsField("ANYPS5_WINDOW_SIZE", "Window size", "Optional WIDTHxHEIGHT, for example 1920x1080.");
-        AddPsField("ANYPS5_WINDOW_MODE", "Window mode", "Choose a normal window, borderless full screen or exclusive full screen.", "windowed", "borderless", "fullscreen");
+        AddPsField("ANYPS5_WINDOW_MODE", "Window mode", "Choose a normal window, borderless full screen or exclusive full screen.", "Default", "windowed", "borderless", "fullscreen");
         var frameGen = new CheckBox { Content = "NVIDIA Smooth Motion frame generation", IsEnabled = false, ToolTip = "The Vulkan driver supports Smooth Motion, but AnyPS5 does not yet manage the NVIDIA per-game driver profile." };
         F<StackPanel>("PsFields").Children.Add(frameGen);
         F<StackPanel>("PsFields").Children.Add(new TextBlock { Text = "Frame generation profile control is pending. Enable Smooth Motion for the game executable in NVIDIA App > Graphics > Program settings.", Style = (Style)Window.FindResource("Note"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 0, 8) });
@@ -72,9 +75,12 @@ partial class BluLauncher
         var fields = F<StackPanel>("PsFields");
         fields.Children.Add(new TextBlock { Text = "Advanced environment (one NAME=value per line)", Style = (Style)Window.FindResource("RowLabel"),
             ToolTip = "Any other AnyPS5 switch from docs/user/USAGE.md, e.g. APS5_STALL_WATCHDOG_SECS, APS5_GPU_WAIT_TIMEOUT_MS, APS5_TEXTURE_CACHE_MIB, APS5_PAD_INPUT_FILE." });
-        psExtra = new TextBox { AcceptsReturn = true, Height = 65, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas") };
+        psExtra = new TextBox { AcceptsReturn = true, Height = 65, VerticalContentAlignment = VerticalAlignment.Top, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas") };
         fields.Children.Add(psExtra);
         editionBox.SelectionChanged += delegate { ShowEdition(); };
+        // The path box edits the selected library game at once, so switching games keeps the edit.
+        psGame.TextChanged += delegate { var game = editionBox.SelectedItem as LibraryGame; if (libraryReady && IsPs5 && game != null) game.Path = psGame.Text; };
+        psDefaults = CurrentPsOptions();
         On("AddGameButton", AddLibraryGame);
         On("RemoveGameButton", RemoveLibraryGame);
     }
@@ -85,7 +91,8 @@ partial class BluLauncher
         if (picker.ShowDialog(Window) != true) return;
         var existing = library.FirstOrDefault(g => !g.Xbox && string.Equals(g.Path, picker.FileName, StringComparison.OrdinalIgnoreCase));
         if (existing != null) { editionBox.SelectedItem = existing; return; }
-        var game = new LibraryGame { Name = new DirectoryInfo(Path.GetDirectoryName(picker.FileName)).Name, Path = picker.FileName };
+        // A new game starts from the options on screen, so a game added from a tuned profile keeps the tuning.
+        var game = new LibraryGame { Name = new DirectoryInfo(Path.GetDirectoryName(picker.FileName)).Name, Path = picker.FileName, Options = CurrentPsOptions() };
         library.Add(game);
         editionBox.Items.Add(game);
         editionBox.SelectedItem = game;
@@ -102,18 +109,19 @@ partial class BluLauncher
 
     void LoadLibrary(Dictionary<string, string> settings, bool legacyPs)
     {
+        shownGame = null;
         library.Clear();
         editionBox.Items.Clear();
         string xboxPath;
         library.Add(new LibraryGame { Name = "Xbox (BLU)", Path = settings.TryGetValue("game", out xboxPath) ? xboxPath : "", Xbox = true });
         string psPath;
-        library.Add(new LibraryGame { Name = "PS5 (AnyPS5)", Path = settings.TryGetValue("ps.game", out psPath) ? psPath : legacyPs ? gameBox.Text : "" });
+        library.Add(new LibraryGame { Name = "PS5 (AnyPS5)", Path = settings.TryGetValue("ps.game", out psPath) ? psPath : legacyPs ? gameBox.Text : "", Options = Profile(psDefaults, settings, "ps.") });
         int count;
         if (settings.TryGetValue("library.count", out psPath) && int.TryParse(psPath, out count))
             for (int i = 0; i < Math.Min(Math.Max(count, 0), 100); i++) {
                 string name, path;
                 if (settings.TryGetValue("library." + i + ".name", out name) && settings.TryGetValue("library." + i + ".path", out path))
-                    library.Add(new LibraryGame { Name = name, Path = path });
+                    library.Add(new LibraryGame { Name = name, Path = path, Options = Profile(library[1].Options, settings, "library." + i + ".ps.") });
             }
         foreach (var game in library) editionBox.Items.Add(game);
         libraryReady = true;
@@ -136,17 +144,6 @@ partial class BluLauncher
         bool legacyPs = IsPsExecutable(gameBox.Text);
         LoadLibrary(settings, legacyPs);
         if (legacyPs) gameBox.Text = "";
-        foreach (var entry in psOptions) {
-            string value;
-            if (!settings.TryGetValue("ps." + entry.Key, out value)) continue;
-            var box = entry.Value as ComboBox;
-            var slider = entry.Value as Slider;
-            if (box != null && box.Items.Contains(value)) box.SelectedItem = value;
-            else if (slider != null) { double parsed; if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed)) slider.Value = Math.Max(slider.Minimum, Math.Min(slider.Maximum, parsed)); }
-            else if (box == null) ((TextBox)entry.Value).Text = value;
-        }
-        string extra;
-        if (settings.TryGetValue("ps.extra", out extra)) psExtra.Text = extra;
         string selected;
         int index = settings.TryGetValue("library.selected", out selected) && int.TryParse(selected, out index) ? index : (settings.TryGetValue("edition", out selected) ? selected == "ps5" ? 1 : 0 : legacyPs ? 1 : 0);
         editionBox.SelectedIndex = Math.Max(0, Math.Min(index, editionBox.Items.Count - 1));
@@ -154,21 +151,51 @@ partial class BluLauncher
         libraryReady = true;
     }
 
+    // A game's profile: the options it inherits, with what the settings file saved under prefix over them.
+    Dictionary<string, string> Profile(Dictionary<string, string> inherit, Dictionary<string, string> settings, string prefix)
+    {
+        var d = new Dictionary<string, string>(inherit);
+        foreach (var key in psOptions.Keys.Concat(new[] { "extra" })) { string value; if (settings.TryGetValue(prefix + key, out value)) d[key] = value; }
+        return d;
+    }
+
+    Dictionary<string, string> CurrentPsOptions()
+    {
+        var d = psOptions.ToDictionary(e => e.Key, e => OptionValue(e.Value));
+        d["extra"] = psExtra.Text;
+        return d;
+    }
+
+    void ShowPsOptions(Dictionary<string, string> d)
+    {
+        foreach (var entry in psOptions) {
+            string value;
+            if (!d.TryGetValue(entry.Key, out value)) continue;
+            var box = entry.Value as ComboBox;
+            var slider = entry.Value as Slider;
+            if (box != null) box.SelectedItem = box.Items.Contains(value) ? value : box.Items[0];
+            else if (slider != null) { double parsed; if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed)) slider.Value = Math.Max(slider.Minimum, Math.Min(slider.Maximum, parsed)); }
+            else ((TextBox)entry.Value).Text = value;
+        }
+        string extra;
+        psExtra.Text = d.TryGetValue("extra", out extra) ? extra : "";
+    }
+
     void SaveEditionSettings(List<string> settings)
     {
-        if (IsPs5 && editionBox.SelectedItem is LibraryGame) ((LibraryGame)editionBox.SelectedItem).Path = psGame.Text;
+        if (IsPs5 && editionBox.SelectedItem is LibraryGame) { ((LibraryGame)editionBox.SelectedItem).Path = psGame.Text; ((LibraryGame)editionBox.SelectedItem).Options = CurrentPsOptions(); }
         settings.Add("edition=" + (IsPs5 ? "ps5" : "xbox"));
         settings.Add("library.selected=" + editionBox.SelectedIndex);
         settings.Add("library.count=" + Math.Max(0, library.Count - 2));
         for (int i = 2; i < library.Count; i++) {
             settings.Add("library." + (i - 2) + ".name=" + library[i].Name);
             settings.Add("library." + (i - 2) + ".path=" + library[i].Path);
+            foreach (var o in library[i].Options ?? new Dictionary<string, string>())
+                settings.Add("library." + (i - 2) + ".ps." + o.Key + "=" + o.Value.Replace("\r\n", "\\n").Replace("\n", "\\n"));
         }
         settings.Add("ps.game=" + library[1].Path);
-        settings.Add("ps.extra=" + psExtra.Text.Replace("\r\n", "\\n").Replace("\n", "\\n"));
-        foreach (var entry in psOptions) {
-            settings.Add("ps." + entry.Key + "=" + OptionValue(entry.Value));
-        }
+        foreach (var o in library[1].Options ?? psDefaults)
+            settings.Add("ps." + o.Key + "=" + o.Value.Replace("\r\n", "\\n").Replace("\n", "\\n"));
     }
 
     static string OptionValue(Control control)
@@ -191,9 +218,12 @@ partial class BluLauncher
 
     void ShowEdition()
     {
-        if (libraryReady && editionBox.SelectedIndex >= 0 && IsPs5) {
+        if (libraryReady && editionBox.SelectedIndex >= 0) {
             var game = editionBox.SelectedItem as LibraryGame;
-            if (game != null) psGame.Text = game.Path;
+            // Each PS5 game has its own options: keep what the fields show for the game being left, show the next one's.
+            if (shownGame != null && !shownGame.Xbox && shownGame != game) shownGame.Options = CurrentPsOptions();
+            if (game != null && !game.Xbox && game != shownGame) { psGame.Text = game.Path; ShowPsOptions(game.Options ?? psDefaults); }
+            shownGame = game;
         }
         var xbox = IsPs5 ? Visibility.Collapsed : Visibility.Visible;
         foreach (string name in new[] { "XboxSettings", "TabMods", "ModsFolderButton", "CheckPcButton", "DiscordPanel", "VramCard" })

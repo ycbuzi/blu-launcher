@@ -79,7 +79,7 @@ partial class BluLauncher
     readonly List<double> fpsRecent = new List<double>();
     readonly HashSet<string> said = new HashSet<string>();
     string bluRoot;            // launcher-settings.txt blu.root=<folder with blu.exe or target\release\blu.exe>
-    string discordId = "";      // launcher-settings.txt discord=<Application ID>; empty: no Rich Presence
+    string discordId = "";      // launcher-settings.txt discord=<Application ID>; empty: blu.exe's own; off: no card
 
     T F<T>(string name) where T : class
     {
@@ -119,7 +119,7 @@ partial class BluLauncher
         commitValue = F<TextBlock>("CommitValue"); shaderValue = F<TextBlock>("ShaderValue"); timeValue = F<TextBlock>("TimeValue");
         vramValue = F<TextBlock>("VramValue"); bannerText = F<TextBlock>("BannerText"); banner = F<Border>("Banner");
         logBox = F<RichTextBox>("LogBox"); dllPanel = F<StackPanel>("DllPanel");
-        pages = new[] { F<FrameworkElement>("ActivityPage"), F<FrameworkElement>("ModsPage"), F<FrameworkElement>("ToolsPage") };
+        pages = new[] { F<FrameworkElement>("ActivityPage"), F<FrameworkElement>("ModsPage"), F<FrameworkElement>("ToolsPage"), F<FrameworkElement>("RunsPage") };
 
         logBox.Document = new FlowDocument { PagePadding = new Thickness(0), FontFamily = logBox.FontFamily, FontSize = logBox.FontSize };
         embeddedGameHost = new EmbeddedGameHost();
@@ -161,6 +161,7 @@ partial class BluLauncher
         F<RadioButton>("TabActivity").Checked += delegate { ShowPage(0); };
         F<RadioButton>("TabMods").Checked += delegate { ShowPage(1); };
         F<RadioButton>("TabTools").Checked += delegate { ShowPage(2); };
+        F<RadioButton>("TabRuns").Checked += delegate { ShowPage(3); };
         On("AddDllButton", AddDll);
         On("OpenModsButton", OpenModsFolder);
         On("RefreshModsButton", ListMods);
@@ -175,6 +176,7 @@ partial class BluLauncher
         On("DiscordSaveButton", SetDiscord);
 
         InitEditions();
+        InitRuns();
         LoadSettings();
         ShowEdition();
         foreach (var c in new[] { consoleBox, resBox, dlssBox, fgBox, fgTypeBox, fpsBox, workersBox })
@@ -215,12 +217,13 @@ partial class BluLauncher
 
     void ShowFgNote() { fgNote.Visibility = V(fgBox) != "off" ? Visibility.Visible : Visibility.Collapsed; }
 
-    void Tab(int index) { F<RadioButton>(index == 0 ? "TabActivity" : index == 1 ? "TabMods" : "TabTools").IsChecked = true; }
+    void Tab(int index) { F<RadioButton>(new[] { "TabActivity", "TabMods", "TabTools", "TabRuns" }[index]).IsChecked = true; }
 
     void ShowPage(int index)
     {
         for (int i = 0; i < pages.Length; i++) pages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
         if (index == 1) ListMods();
+        if (index == 3) ListRuns();
     }
 
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attribute, ref int value, int size);
@@ -258,10 +261,7 @@ partial class BluLauncher
     {
         var d = new Microsoft.Win32.OpenFileDialog { Filter = "BLU runtime (blu.exe)|blu.exe", Title = "Where is blu.exe?" };
         if (d.ShowDialog(Window) != true) return false;
-        var dir = new DirectoryInfo(Path.GetDirectoryName(d.FileName));
-        if (dir.Name.Equals("release", StringComparison.OrdinalIgnoreCase) && dir.Parent != null && dir.Parent.Name.Equals("target", StringComparison.OrdinalIgnoreCase) && dir.Parent.Parent != null)
-            dir = dir.Parent.Parent;
-        bluRoot = dir.FullName;
+        bluRoot = RootOfRuntime(d.FileName);
         SetRoot(bluRoot);
         SaveSettings();
         ShowCommand();
@@ -568,6 +568,7 @@ partial class BluLauncher
                     (DateTime.Now - startedAt).TotalSeconds, code != 0 ? string.Format(" with code {0:X8}", code) : ""), code == 0 ? Dim : Red);
             else
                 Say("blu.exe ended" + (code != 0 ? string.Format(" with code {0:X8}", code) : "") + ". \"Sum up the last run\" in Tools reads the log.", code == 0 ? Dim : Red);
+            RecordRun(code);
         }
     }
 
@@ -799,7 +800,14 @@ partial class BluLauncher
         try
         {
             Directory.CreateDirectory(modsDir);
-            foreach (var f in d.FileNames) { File.Copy(f, Path.Combine(modsDir, Path.GetFileName(f)), true); Say("Mod added: " + Path.GetFileName(f), Green); }
+            foreach (var f in d.FileNames)
+            {
+                // A mod that is there already is replaced where it is, so one that was off stays off.
+                var to = Path.Combine(modsDir, Path.GetFileName(f));
+                bool off = File.Exists(to + ".off") && !File.Exists(to), had = off || File.Exists(to);
+                File.Copy(f, off ? to + ".off" : to, true);
+                Say((had ? "Mod replaced" + (off ? " (still off): " : ": ") : "Mod added: ") + Path.GetFileName(f), Green);
+            }
         }
         catch (Exception ex) { Say("Mod not added: " + ex.Message, Yellow); }
         ListMods();
@@ -881,6 +889,7 @@ partial class BluLauncher
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc callback, IntPtr parameter);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint command);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out WindowRect rect);
 
@@ -912,6 +921,8 @@ partial class BluLauncher
     void TryEmbedWindow()
     {
         if (embeddedOptOut) return;
+        // A splash window that closed: let go of it, so the game's real window is embedded next.
+        if (embeddedWindow != IntPtr.Zero && !IsWindow(embeddedWindow)) { embeddedWindow = IntPtr.Zero; embeddedParent = IntPtr.Zero; }
         if (embeddedWindow != IntPtr.Zero) { ResizeEmbeddedWindow(); return; }
         if (gamePid == 0) return;
         F<FrameworkElement>("EmbeddedGameBorder").Visibility = Visibility.Visible;
