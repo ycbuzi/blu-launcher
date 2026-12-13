@@ -37,4 +37,4 @@ This writes `bin\BLU Launcher.exe`.
 
 ## License
 
-Not chosen yet.
+Dual-licensed under MIT or GPL-3.0, at your option: see `LICENSE-MIT` and `LICENSE-GPL-3.0`.
