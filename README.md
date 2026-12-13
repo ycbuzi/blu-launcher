@@ -7,6 +7,16 @@ A Windows front end for two console-game runtimes:
 
 The launcher keeps a library of games with separate settings for each. It embeds the game window, starts and stops the game, shows a live log, frame rate and memory use, manages a mods folder, and can show a Discord "Playing" card. Only one game runs at a time (shared mutex `Global\BluOneGame`).
 
+## Screenshots
+
+| Xbox game | PS5 game |
+|---|---|
+| ![Xbox game settings and live view](docs/images/xbox.png) | ![PS5 game settings](docs/images/ps5.png) |
+| **Mods** | **Tools** |
+| ![Mods tab: DLL and file mods](docs/images/mods.png) | ![Tools tab: checks, setup, folders, Discord](docs/images/tools.png) |
+
+The screenshots use a demo folder and no game.
+
 ## What you supply
 
 This repository has only the launcher's source code. It has no games, game files, keys, runtimes or game art. You supply:
