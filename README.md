@@ -24,11 +24,13 @@ You need Windows 10 or 11 with the .NET Framework 4.x, which Windows includes. N
 build-launcher.cmd
 ```
 
-This writes `bin\BLU Launcher.exe`.
+This writes `bin\BLU Launcher.exe`. Pass a path to write the exe somewhere else: `build-launcher.cmd "D:\somewhere\BLU Launcher.exe"`.
+
+If Windows says "Access is denied" when starting a fresh build, a Defender attack surface reduction rule (block executables that aren't yet common or old enough) may be blocking it. Add the output folder to the ASR exclusions or build into a folder that's already excluded.
 
 ## Setup
 
-- **blu.exe**: set `BLU_ROOT` to the folder that holds `blu.exe` (or a BLU checkout with `target\release\blu.exe`). Without it, the launcher looks in its own folder and in parent folders that contain a `.blu-root` file.
+- **blu.exe**: the first Xbox Play asks where `blu.exe` is and remembers its folder (`blu.root` in the settings). `BLU_ROOT` overrides it. A BLU checkout with `target\release\blu.exe` also works.
 - **Games**: pick each game's executable in the launcher. An AnyPS5 game folder needs `app0\` and `libs\` beside the executable.
 - **Settings** go to `%LOCALAPPDATA%\blu\launcher-settings.txt`. Set `BLU_HOME` to keep them somewhere else. Logs go to `logs\`, and mods to `mods\`, under the same folder.
 - **Discord card**: optional. Paste your own Discord Application ID on the Tools tab.

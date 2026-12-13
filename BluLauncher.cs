@@ -48,7 +48,8 @@ partial class BluLauncher
     static readonly Brush Yellow = B(0xFFF0C85A), Green = B(0xFF6EDC8C);
 
     public readonly Window Window;
-    readonly string root, runner, rigScript, home, logsDir, shaderDir, settingsFile, modsDir;
+    string root, runner, rigScript;
+    readonly string home, logsDir, shaderDir, settingsFile, modsDir;
 
     readonly TextBox gameBox, extraBox, commandBox, fileList, discordBox;
     readonly ComboBox consoleBox, resBox, dlssBox, fgBox, fgTypeBox, fpsBox, workersBox;
@@ -77,6 +78,7 @@ partial class BluLauncher
     int shadersAtStart = -1, tick;
     readonly List<double> fpsRecent = new List<double>();
     readonly HashSet<string> said = new HashSet<string>();
+    string bluRoot;            // launcher-settings.txt blu.root=<folder with blu.exe or target\release\blu.exe>
     string discordId = "";      // launcher-settings.txt discord=<Application ID>; empty: no Rich Presence
 
     T F<T>(string name) where T : class
@@ -90,15 +92,14 @@ partial class BluLauncher
 
     public BluLauncher()
     {
-        root = FindRoot();
-        runner = File.Exists(Path.Combine(root, "blu.exe")) ? Path.Combine(root, "blu.exe") : Path.Combine(root, @"target\release\blu.exe");
-        rigScript = Path.Combine(root, @"scripts\play-rig.ps1");
         home = Environment.GetEnvironmentVariable("BLU_HOME");
         if (string.IsNullOrEmpty(home)) home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "blu");
         logsDir = Path.Combine(home, "logs");
         shaderDir = Path.Combine(home, @"cache\shaders");
         settingsFile = Path.Combine(home, "launcher-settings.txt");
         modsDir = Path.Combine(home, "mods");
+        ReadKv().TryGetValue("blu.root", out bluRoot);
+        SetRoot(FindRoot(bluRoot));
 
         using (var s = typeof(BluLauncher).Assembly.GetManifestResourceStream("LauncherUi.xaml")) Window = (Window)XamlReader.Load(s);
 
@@ -188,7 +189,7 @@ partial class BluLauncher
         ShowCommand();
         ListMods();
         SetIdle("Ready. Settings are saved when the game starts.");
-        if (!IsPs5 && !File.Exists(runner)) Banner(Red, "blu.exe is not built yet: " + runner);
+        if (!IsPs5 && !File.Exists(runner)) Banner(Yellow, "blu.exe not found: Play asks where it is.");
 
         timer.Tick += delegate { Tick(); };
         timer.Start();
@@ -245,10 +246,35 @@ partial class BluLauncher
 
     // ---------------------------------------------------------------- settings
 
-    static string FindRoot()
+    void SetRoot(string folder)
+    {
+        root = folder;
+        runner = File.Exists(Path.Combine(root, "blu.exe")) ? Path.Combine(root, "blu.exe") : Path.Combine(root, @"target\release\blu.exe");
+        rigScript = Path.Combine(root, @"scripts\play-rig.ps1");
+    }
+
+    // Asks where blu.exe is when it is not found; a build's target\release folder counts as its checkout.
+    bool ChooseRuntime()
+    {
+        var d = new Microsoft.Win32.OpenFileDialog { Filter = "BLU runtime (blu.exe)|blu.exe", Title = "Where is blu.exe?" };
+        if (d.ShowDialog(Window) != true) return false;
+        var dir = new DirectoryInfo(Path.GetDirectoryName(d.FileName));
+        if (dir.Name.Equals("release", StringComparison.OrdinalIgnoreCase) && dir.Parent != null && dir.Parent.Name.Equals("target", StringComparison.OrdinalIgnoreCase) && dir.Parent.Parent != null)
+            dir = dir.Parent.Parent;
+        bluRoot = dir.FullName;
+        SetRoot(bluRoot);
+        SaveSettings();
+        ShowCommand();
+        Say("blu.exe: " + runner, Green);
+        return File.Exists(runner);
+    }
+
+    // Where blu.exe lives: BLU_ROOT, then blu.root in the settings, then a folder above the launcher holding .blu-root.
+    static string FindRoot(string saved)
     {
         var env = Environment.GetEnvironmentVariable("BLU_ROOT");
         if (!string.IsNullOrEmpty(env)) return env;
+        if (!string.IsNullOrEmpty(saved) && Directory.Exists(saved)) return saved;
         var d = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
         while (d != null && !File.Exists(Path.Combine(d.FullName, ".blu-root"))) d = d.Parent;
         return d != null ? d.FullName : AppDomain.CurrentDomain.BaseDirectory;
@@ -300,8 +326,13 @@ partial class BluLauncher
                 "game=" + gameBox.Text, "console=" + V(consoleBox), "res=" + V(resBox), "dlss=" + V(dlssBox),
                 "framegen=" + V(fgBox), "fgtype=" + V(fgTypeBox), "fps=" + V(fpsBox), "workers=" + V(workersBox),
                 "borderless=" + (On(borderlessBox) ? "1" : "0"), "preload=" + (On(preloadBox) ? "1" : "0"),
-                "extra=" + extraBox.Text.Replace("\r\n", "\\n").Replace("\n", "\\n"), "discord=" + discordId };
+                "extra=" + extraBox.Text.Replace("\r\n", "\\n").Replace("\n", "\\n"), "discord=" + discordId, "blu.root=" + (bluRoot ?? "") };
             SaveEditionSettings(settings);
+            // Keys this build does not know (from a newer or older launcher) are kept, not dropped.
+            var known = new HashSet<string>(settings.Select(l => l.Substring(0, l.IndexOf('='))));
+            foreach (var old in ReadKv())
+                if (!known.Contains(old.Key) && !old.Key.StartsWith("library."))
+                    settings.Add(old.Key + "=" + old.Value.Replace("\r\n", "\\n"));
             File.WriteAllLines(settingsFile, settings);
         }
         catch (Exception ex) { Say("settings not saved: " + ex.Message, Yellow); }
@@ -401,7 +432,7 @@ partial class BluLauncher
     internal void Play()
     {
         if (Running()) { Say("The game is already running.", Yellow); return; }
-        if (!IsPs5 && !File.Exists(runner)) { Banner(Red, "blu.exe is not built: " + runner); return; }
+        if (!IsPs5 && !File.Exists(runner) && !ChooseRuntime()) { Banner(Red, "blu.exe not found: " + runner); return; }
         if (!File.Exists(GamePath)) { Banner(Red, "Game executable missing: " + GamePath); return; }
         if (!IsPs5 && IsPsExecutable(GamePath)) { Banner(Yellow, "Choose the PS5 edition to play this executable."); return; }
         ProcessStartInfo psi;
