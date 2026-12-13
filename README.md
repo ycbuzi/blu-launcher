@@ -42,7 +42,10 @@ If Windows says "Access is denied" when starting a fresh build, a Defender attac
 - **Live view**: state, FPS, video and game memory, memory room, shaders and run time while the game runs; banners for known problems (missing DLSS files, incomplete game files, low memory).
 - **Runs tab**: one line per finished run (time, exit code, average and lowest FPS, video memory peak, error and warning counts) from `logs\runs.csv`, and a log viewer with an errors-only view and a crash summary to copy into a bug report.
 - **Mods tab** (Xbox): turn DLL mods and file mods on and off without deleting anything.
-- **Tools tab**: check this PC, sum up the last run, setup, folders and the Discord card.
+- **Tools tab**: check this PC, sum up the last run, setup, update check, folders and the Discord card.
+- **Controller**: an Xbox-style pad moves between controls with the D-pad or left stick, A presses, B backs out, left/right changes a choice, LB/RB switch tabs and Start plays. It is ignored while a game runs or another program is in front.
+- **Smooth Motion** (PS5 games, RTX 40/50): switches NVIDIA Smooth Motion in the driver profile of the game's own executable, never the global profile. Saving it asks Windows for administrator rights.
+- **Update check**: Tools > Check for updates reads the newest GitHub release of `update.repo=owner/name` (set in the settings file). `update.auto=1` checks once a day at start. Nothing is downloaded.
 
 `BLU Launcher.exe --play` starts the selected game with its saved settings.
 

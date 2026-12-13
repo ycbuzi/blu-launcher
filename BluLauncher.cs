@@ -29,6 +29,7 @@ static class Program
     // "BLU Launcher.exe --play" starts the game with the saved settings as soon as the window shows (for a shortcut).
     static void Main(string[] args)
     {
+        if (args.Length >= 4 && args[0] == "--smooth-motion") { Environment.ExitCode = SmoothMotion.Elevated(args); return; }
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
         var launcher = new BluLauncher();
         if (args.Any(a => a.Equals("--play", StringComparison.OrdinalIgnoreCase))) launcher.Window.ContentRendered += delegate { launcher.Play(); };
@@ -177,6 +178,8 @@ partial class BluLauncher
 
         InitEditions();
         InitRuns();
+        InitPad();
+        InitUpdate();
         LoadSettings();
         ShowEdition();
         foreach (var c in new[] { consoleBox, resBox, dlssBox, fgBox, fgTypeBox, fpsBox, workersBox })

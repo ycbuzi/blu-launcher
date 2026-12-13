@@ -25,6 +25,8 @@ partial class BluLauncher
     readonly List<LibraryGame> library = new List<LibraryGame>();
     ComboBox editionBox;
     TextBox psGame, psExtra;
+    CheckBox smoothBox;
+    TextBlock smoothNote;
     Mutex gameSlot;
     bool runPs5;
     bool libraryReady;
@@ -59,9 +61,11 @@ partial class BluLauncher
         AddPsField("ANYPS5_FPS_LIMIT", "FPS cap", "0 disables the cap; otherwise use 10 to 1000.");
         AddPsField("ANYPS5_WINDOW_SIZE", "Window size", "Optional WIDTHxHEIGHT, for example 1920x1080.");
         AddPsField("ANYPS5_WINDOW_MODE", "Window mode", "Choose a normal window, borderless full screen or exclusive full screen.", "Default", "windowed", "borderless", "fullscreen");
-        var frameGen = new CheckBox { Content = "NVIDIA Smooth Motion frame generation", IsEnabled = false, ToolTip = "The Vulkan driver supports Smooth Motion, but AnyPS5 does not yet manage the NVIDIA per-game driver profile." };
-        F<StackPanel>("PsFields").Children.Add(frameGen);
-        F<StackPanel>("PsFields").Children.Add(new TextBlock { Text = "Frame generation profile control is pending. Enable Smooth Motion for the game executable in NVIDIA App > Graphics > Program settings.", Style = (Style)Window.FindResource("Note"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 0, 8) });
+        smoothBox = new CheckBox { Content = "NVIDIA Smooth Motion frame generation", ToolTip = "Switches Smooth Motion in the NVIDIA driver profile of this game's executable only (never the global profile). Windows asks for administrator rights to save it." };
+        smoothNote = new TextBlock { Style = (Style)Window.FindResource("Note"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 0, 8) };
+        smoothBox.Click += delegate { SetSmooth(smoothBox.IsChecked == true); };
+        F<StackPanel>("PsFields").Children.Add(smoothBox);
+        F<StackPanel>("PsFields").Children.Add(smoothNote);
         AddPsField("ANYPS5_GPU", "Vulkan GPU", "Blank uses automatic selection. Enter part of a device name, such as 4070 SUPER.");
         AddPsField("ANYPS5_PRESENT_MODE", "Presentation mode", "Default uses vertical sync.", "Default", "fifo", "fifo_latest_ready", "mailbox", "immediate");
         AddPsField("ANYPS5_OVERLAY", "Performance overlay", "F10 toggles the overlay during play.", "Default", "On", "Off");
@@ -198,6 +202,37 @@ partial class BluLauncher
             settings.Add("ps." + o.Key + "=" + o.Value.Replace("\r\n", "\\n").Replace("\n", "\\n"));
     }
 
+    // What the driver has for the selected PS5 game's executable (read only, no rights needed).
+    void ShowSmooth()
+    {
+        var exe = psGame.Text.Trim();
+        smoothBox.IsEnabled = File.Exists(exe);
+        if (!File.Exists(exe)) { smoothBox.IsChecked = false; smoothNote.Text = "Pick the game executable to switch Smooth Motion for it (RTX 40 or 50)."; return; }
+        try
+        {
+            string profile;
+            smoothBox.IsChecked = SmoothMotion.IsOn(exe, SmoothMotion.Vulkan, out profile);
+            smoothNote.Text = profile.Length == 0 ? "Off: " + Path.GetFileName(exe) + " has no NVIDIA driver profile yet. Turning it on makes one for this executable only."
+                : (smoothBox.IsChecked == true ? "On" : "Off") + " in the driver profile \"" + profile + "\" (this executable's own).";
+        }
+        catch (Exception ex) { smoothBox.IsChecked = false; smoothBox.IsEnabled = false; smoothNote.Text = "No NVIDIA driver settings here: " + ex.Message; }
+    }
+
+    void SetSmooth(bool on)
+    {
+        var exe = psGame.Text.Trim();
+        if (Running()) { Say("Change Smooth Motion after the game ends: the driver reads it at start.", Yellow); ShowSmooth(); return; }
+        smoothBox.IsEnabled = false;
+        smoothNote.Text = "Waiting for Windows to allow the change...";
+        System.Threading.ThreadPool.QueueUserWorkItem(delegate {
+            int code = SmoothMotion.SetElevated(exe, on, SmoothMotion.Vulkan);
+            Window.Dispatcher.BeginInvoke(new Action(() => {
+                Say(code == -1 ? "Smooth Motion not changed: Windows' administrator question was declined." : SmoothMotion.LastReport(), code == 0 ? Green : Yellow);
+                ShowSmooth();
+            }));
+        });
+    }
+
     static string OptionValue(Control control)
     {
         var box = control as ComboBox;
@@ -224,6 +259,7 @@ partial class BluLauncher
             if (shownGame != null && !shownGame.Xbox && shownGame != game) shownGame.Options = CurrentPsOptions();
             if (game != null && !game.Xbox && game != shownGame) { psGame.Text = game.Path; ShowPsOptions(game.Options ?? psDefaults); }
             shownGame = game;
+            if (game != null && !game.Xbox) ShowSmooth();
         }
         var xbox = IsPs5 ? Visibility.Collapsed : Visibility.Visible;
         foreach (string name in new[] { "XboxSettings", "TabMods", "ModsFolderButton", "CheckPcButton", "DiscordPanel", "VramCard" })
