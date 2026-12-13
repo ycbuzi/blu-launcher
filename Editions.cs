@@ -1,0 +1,305 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+
+partial class BluLauncher
+{
+    readonly Dictionary<string, Control> psOptions = new Dictionary<string, Control>();
+    sealed class LibraryGame
+    {
+        public string Name;
+        public string Path;
+        public bool Xbox;
+        public override string ToString() { return Name; }
+    }
+
+    readonly List<LibraryGame> library = new List<LibraryGame>();
+    ComboBox editionBox;
+    TextBox psGame, psExtra;
+    Mutex gameSlot;
+    bool runPs5;
+    bool libraryReady;
+
+    bool IsPs5 { get { return editionBox.SelectedIndex > 0; } }
+    string GamePath { get { return (IsPs5 ? psGame : gameBox).Text.Trim(); } }
+    string EditionLogs { get { return IsPs5 ? Path.Combine(logsDir, "AnyPS5") : logsDir; } }
+
+    static bool IsPsExecutable(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        string dir;
+        try { dir = Path.GetDirectoryName(Path.GetFullPath(path)) ?? ""; } catch (Exception) { return false; }
+        return Directory.Exists(Path.Combine(dir, "app0")) && File.Exists(Path.Combine(dir, @"libs\libkernel.prx"));
+    }
+
+    void InitEditions()
+    {
+        editionBox = F<ComboBox>("EditionBox");
+        psGame = F<TextBox>("PsGame");
+        On("PsBrowse", () => {
+            var picker = new Microsoft.Win32.OpenFileDialog { Filter = "Windows executable|*.exe", Title = "Select the staged AnyPS5 game executable" };
+            if (File.Exists(psGame.Text)) picker.InitialDirectory = Path.GetDirectoryName(psGame.Text);
+            if (picker.ShowDialog(Window) == true) psGame.Text = picker.FileName;
+        });
+        AddPsField("ANYPS5_UPSCALER", "Upscaler", "Experimental FSR 1 style directional 12-tap scaling. DLSS has its own setting below.", "Bilinear", "FSR 1 (experimental)");
+        AddPsField("ANYPS5_DLSS", "DLSS", "NVIDIA DLSS through Streamline. Needs AnyPS5 libs built with DLSS (feat/pssr-dlss).", "Off", "Quality", "Balanced", "Performance", "DLAA");
+        AddPsField("ANYPS5_STREAMLINE_DIR", "DLSS files folder", "Folder with sl.interposer.dll, sl.common.dll, sl.dlss.dll and nvngx_dlss.dll. Blank uses streamline beside the executable.");
+        AddPsSlider("ANYPS5_SHARPNESS", "Sharpness", "RCAS sharpness from 0 (off) to 1 (maximum).", 0.0, 1.0, 0.1);
+        AddPsField("ANYPS5_FPS_LIMIT", "FPS cap", "0 disables the cap; otherwise use 10 to 1000.");
+        AddPsField("ANYPS5_WINDOW_SIZE", "Window size", "Optional WIDTHxHEIGHT, for example 1920x1080.");
+        AddPsField("ANYPS5_WINDOW_MODE", "Window mode", "Choose a normal window, borderless full screen or exclusive full screen.", "windowed", "borderless", "fullscreen");
+        var frameGen = new CheckBox { Content = "NVIDIA Smooth Motion frame generation", IsEnabled = false, ToolTip = "The Vulkan driver supports Smooth Motion, but AnyPS5 does not yet manage the NVIDIA per-game driver profile." };
+        F<StackPanel>("PsFields").Children.Add(frameGen);
+        F<StackPanel>("PsFields").Children.Add(new TextBlock { Text = "Frame generation profile control is pending. Enable Smooth Motion for the game executable in NVIDIA App > Graphics > Program settings.", Style = (Style)Window.FindResource("Note"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 0, 8) });
+        AddPsField("ANYPS5_GPU", "Vulkan GPU", "Blank uses automatic selection. Enter part of a device name, such as 4070 SUPER.");
+        AddPsField("ANYPS5_PRESENT_MODE", "Presentation mode", "Default uses vertical sync.", "Default", "fifo", "fifo_latest_ready", "mailbox", "immediate");
+        AddPsField("ANYPS5_OVERLAY", "Performance overlay", "F10 toggles the overlay during play.", "Default", "On", "Off");
+        AddPsField("ANYPS5_OVERLAY_POS", "Overlay position", "Top left, top right, bottom left or bottom right.", "Default", "tl", "tr", "bl", "br");
+        AddPsField("ANYPS5_LANGUAGE", "Console language", "Languages available in-game depend on the title.", ("Default|Japanese|English (US)|French|Spanish|German|Italian|Dutch|Portuguese (Portugal)|Russian|Korean|Chinese (Traditional)|Chinese (Simplified)|Finnish|Swedish|Danish|Norwegian|Polish|Portuguese (Brazil)|English (UK)|Turkish|Spanish (Latin America)|Arabic|French (Canada)|Czech|Hungarian|Greek|Romanian|Thai|Vietnamese|Indonesian|Ukrainian").Split('|'));
+        AddPsField("ANYPS5_INPUT_CONFIG", "Input mapping file", "Optional INI file. Your connected controller uses SDL's built-in mapping by default.");
+        AddPsField("ANYPS5_NO_SHADER_CACHE", "Shader cache", "Keep compiled shaders for later runs.", "Default", "Enabled", "Disabled");
+        AddPsField("ANYPS5_SHADER_CACHE_DIR", "Shader cache folder", "Blank uses shader_cache beside the executable.");
+        AddPsField("ANYPS5_SCREENSHOTS", "F12 screenshot folder", "Blank uses anyps5-screenshots beside the executable.");
+        AddPsField("ANYPS5_SYSTEM_FONTS", "System fonts folder", "Blank uses anyps5-fonts beside the executable (console SST fonts, or the open substitutes).");
+        var fields = F<StackPanel>("PsFields");
+        fields.Children.Add(new TextBlock { Text = "Advanced environment (one NAME=value per line)", Style = (Style)Window.FindResource("RowLabel"),
+            ToolTip = "Any other AnyPS5 switch from docs/user/USAGE.md, e.g. APS5_STALL_WATCHDOG_SECS, APS5_GPU_WAIT_TIMEOUT_MS, APS5_TEXTURE_CACHE_MIB, APS5_PAD_INPUT_FILE." });
+        psExtra = new TextBox { AcceptsReturn = true, Height = 65, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas") };
+        fields.Children.Add(psExtra);
+        editionBox.SelectionChanged += delegate { ShowEdition(); };
+        On("AddGameButton", AddLibraryGame);
+        On("RemoveGameButton", RemoveLibraryGame);
+    }
+
+    void AddLibraryGame()
+    {
+        var picker = new Microsoft.Win32.OpenFileDialog { Filter = "AnyPS5 executable|*.exe", Title = "Select a staged AnyPS5 game executable" };
+        if (picker.ShowDialog(Window) != true) return;
+        var existing = library.FirstOrDefault(g => !g.Xbox && string.Equals(g.Path, picker.FileName, StringComparison.OrdinalIgnoreCase));
+        if (existing != null) { editionBox.SelectedItem = existing; return; }
+        var game = new LibraryGame { Name = new DirectoryInfo(Path.GetDirectoryName(picker.FileName)).Name, Path = picker.FileName };
+        library.Add(game);
+        editionBox.Items.Add(game);
+        editionBox.SelectedItem = game;
+    }
+
+    void RemoveLibraryGame()
+    {
+        var game = editionBox.SelectedItem as LibraryGame;
+        if (game == null || game.Xbox || editionBox.SelectedIndex == 1) return;
+        library.Remove(game);
+        editionBox.Items.Remove(game);
+        editionBox.SelectedIndex = Math.Min(1, editionBox.Items.Count - 1);
+    }
+
+    void LoadLibrary(Dictionary<string, string> settings, bool legacyPs)
+    {
+        library.Clear();
+        editionBox.Items.Clear();
+        string xboxPath;
+        library.Add(new LibraryGame { Name = "Xbox (BLU)", Path = settings.TryGetValue("game", out xboxPath) ? xboxPath : "", Xbox = true });
+        string psPath;
+        library.Add(new LibraryGame { Name = "PS5 (AnyPS5)", Path = settings.TryGetValue("ps.game", out psPath) ? psPath : legacyPs ? gameBox.Text : "" });
+        int count;
+        if (settings.TryGetValue("library.count", out psPath) && int.TryParse(psPath, out count))
+            for (int i = 0; i < Math.Min(Math.Max(count, 0), 100); i++) {
+                string name, path;
+                if (settings.TryGetValue("library." + i + ".name", out name) && settings.TryGetValue("library." + i + ".path", out path))
+                    library.Add(new LibraryGame { Name = name, Path = path });
+            }
+        foreach (var game in library) editionBox.Items.Add(game);
+        libraryReady = true;
+    }
+
+    void AddPsField(string key, string label, string hint, params string[] choices)
+    {
+        var panel = F<StackPanel>("PsFields");
+        panel.Children.Add(new TextBlock { Text = label, Style = (Style)Window.FindResource("RowLabel"), ToolTip = hint });
+        Control field;
+        if (choices.Length == 0) field = new TextBox();
+        else field = Fill(new ComboBox(), choices);
+        field.ToolTip = hint;
+        psOptions.Add(key, field);
+        panel.Children.Add(field);
+    }
+
+    void LoadEditionSettings(Dictionary<string, string> settings)
+    {
+        bool legacyPs = IsPsExecutable(gameBox.Text);
+        LoadLibrary(settings, legacyPs);
+        if (legacyPs) gameBox.Text = "";
+        foreach (var entry in psOptions) {
+            string value;
+            if (!settings.TryGetValue("ps." + entry.Key, out value)) continue;
+            var box = entry.Value as ComboBox;
+            var slider = entry.Value as Slider;
+            if (box != null && box.Items.Contains(value)) box.SelectedItem = value;
+            else if (slider != null) { double parsed; if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed)) slider.Value = Math.Max(slider.Minimum, Math.Min(slider.Maximum, parsed)); }
+            else if (box == null) ((TextBox)entry.Value).Text = value;
+        }
+        string extra;
+        if (settings.TryGetValue("ps.extra", out extra)) psExtra.Text = extra;
+        string selected;
+        int index = settings.TryGetValue("library.selected", out selected) && int.TryParse(selected, out index) ? index : (settings.TryGetValue("edition", out selected) ? selected == "ps5" ? 1 : 0 : legacyPs ? 1 : 0);
+        editionBox.SelectedIndex = Math.Max(0, Math.Min(index, editionBox.Items.Count - 1));
+        psGame.Text = library[editionBox.SelectedIndex].Path;
+        libraryReady = true;
+    }
+
+    void SaveEditionSettings(List<string> settings)
+    {
+        if (IsPs5 && editionBox.SelectedItem is LibraryGame) ((LibraryGame)editionBox.SelectedItem).Path = psGame.Text;
+        settings.Add("edition=" + (IsPs5 ? "ps5" : "xbox"));
+        settings.Add("library.selected=" + editionBox.SelectedIndex);
+        settings.Add("library.count=" + Math.Max(0, library.Count - 2));
+        for (int i = 2; i < library.Count; i++) {
+            settings.Add("library." + (i - 2) + ".name=" + library[i].Name);
+            settings.Add("library." + (i - 2) + ".path=" + library[i].Path);
+        }
+        settings.Add("ps.game=" + library[1].Path);
+        settings.Add("ps.extra=" + psExtra.Text.Replace("\r\n", "\\n").Replace("\n", "\\n"));
+        foreach (var entry in psOptions) {
+            settings.Add("ps." + entry.Key + "=" + OptionValue(entry.Value));
+        }
+    }
+
+    static string OptionValue(Control control)
+    {
+        var box = control as ComboBox;
+        if (box != null) return V(box);
+        var slider = control as Slider;
+        if (slider != null) return slider.Value.ToString("0.0", CultureInfo.InvariantCulture);
+        return ((TextBox)control).Text;
+    }
+
+    void AddPsSlider(string key, string label, string hint, double min, double max, double step)
+    {
+        var panel = F<StackPanel>("PsFields");
+        panel.Children.Add(new TextBlock { Text = label, Style = (Style)Window.FindResource("RowLabel"), ToolTip = hint });
+        var slider = new Slider { Minimum = min, Maximum = max, TickFrequency = step, IsSnapToTickEnabled = true, ToolTip = hint, Margin = new Thickness(2, 0, 2, 4) };
+        psOptions.Add(key, slider);
+        panel.Children.Add(slider);
+    }
+
+    void ShowEdition()
+    {
+        if (libraryReady && editionBox.SelectedIndex >= 0 && IsPs5) {
+            var game = editionBox.SelectedItem as LibraryGame;
+            if (game != null) psGame.Text = game.Path;
+        }
+        var xbox = IsPs5 ? Visibility.Collapsed : Visibility.Visible;
+        foreach (string name in new[] { "XboxSettings", "TabMods", "ModsFolderButton", "CheckPcButton", "DiscordPanel", "VramCard" })
+            F<FrameworkElement>(name).Visibility = xbox;
+        F<FrameworkElement>("PsSettings").Visibility = IsPs5 ? Visibility.Visible : Visibility.Collapsed;
+        F<Button>("LastRunButton").Content = IsPs5 ? "Open last AnyPS5 log" : "Sum up the last run";
+        F<Button>("RemoveGameButton").IsEnabled = editionBox.SelectedIndex > 1 && !Running();
+        if (F<RadioButton>("TabMods").IsChecked == true && IsPs5) Tab(0);
+        if (started != null && !Running() && runPs5 != IsPs5) {
+            // Clear the previous edition's telemetry and log before switching.
+            started = null; gamePid = 0; logPath = null;
+            logBox.Document.Blocks.Clear(); Banner(null, null);
+            foreach (var field in new[] { fpsValue, memValue, vramValue, shaderValue, timeValue }) field.Text = "-";
+            SetIdle("Ready.");
+        }
+    }
+
+    string PsCacheDir()
+    {
+        var value = ((TextBox)psOptions["ANYPS5_SHADER_CACHE_DIR"]).Text.Trim();
+        return Path.Combine(Path.GetDirectoryName(psGame.Text) ?? "", value.Length == 0 ? "shader_cache" : value);
+    }
+
+    void ShowLastPsLog()
+    {
+        var last = Directory.Exists(EditionLogs) ? new DirectoryInfo(EditionLogs).GetFiles("anyps5-*.log")
+            .OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault() : null;
+        if (last == null) Say("No AnyPS5 launcher log yet.", Dim);
+        else Process.Start("notepad.exe", "\"" + last.FullName + "\"");
+    }
+
+    ProcessStartInfo LaunchSettings()
+    {
+        var dir = Path.GetDirectoryName(Path.GetFullPath(GamePath));
+        var info = new ProcessStartInfo(IsPs5 ? Path.GetFullPath(GamePath) : runner, IsPs5 ? "" : Args()) {
+            WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true
+        };
+        if (!IsPs5) return info;
+        if (!Directory.Exists(Path.Combine(dir, "app0")) || !File.Exists(Path.Combine(dir, @"libs\libkernel.prx")))
+            throw new IOException("Choose the staged AnyPS5 executable beside app0 and libs (including libkernel.prx).");
+        foreach (var entry in psOptions) {
+            var box = entry.Value as ComboBox;
+            string value = OptionValue(entry.Value).Trim();
+            if (box != null && box.SelectedIndex == 0 || value.Length == 0) continue;
+            switch (entry.Key) {
+                case "ANYPS5_LANGUAGE": value = (box.SelectedIndex - 1).ToString(); break;
+                case "ANYPS5_OVERLAY": value = value == "On" ? "1" : "0"; break;
+                case "ANYPS5_NO_SHADER_CACHE": value = value == "Disabled" ? "1" : "0"; break;
+                case "ANYPS5_DLSS": value = value.ToLowerInvariant(); break;
+                case "ANYPS5_UPSCALER":
+                    value = value == "FSR 1 (experimental)" ? "fsr1" : "bilinear";
+                    break;
+            }
+            if (entry.Key == "ANYPS5_SHARPNESS" && value == "0.0") continue;
+            if (entry.Key == "ANYPS5_UPSCALER" && value == "bilinear") continue;
+            info.EnvironmentVariables[entry.Key] = value;
+        }
+        foreach (string raw in psExtra.Text.Split('\n')) {
+            string line = raw.Trim();
+            if (line.Length == 0) continue;
+            int at = line.IndexOf('=');
+            if (at < 1 || !Regex.IsMatch(line.Substring(0, at), @"^[A-Za-z_][A-Za-z0-9_]*$"))
+                throw new FormatException("Use NAME=value for each advanced environment setting.");
+            info.EnvironmentVariables[line.Substring(0, at)] = line.Substring(at + 1);
+        }
+        string dlss = info.EnvironmentVariables["ANYPS5_DLSS"];
+        if (!string.IsNullOrEmpty(dlss) && dlss != "off") {
+            string sl = info.EnvironmentVariables["ANYPS5_STREAMLINE_DIR"];
+            sl = string.IsNullOrEmpty(sl) ? Path.Combine(dir, "streamline") : Path.Combine(dir, sl);
+            var missing = new[] { "sl.interposer.dll", "sl.common.dll", "sl.dlss.dll", "nvngx_dlss.dll" }.Where(n => !File.Exists(Path.Combine(sl, n))).ToList();
+            if (missing.Count > 0) throw new IOException("DLSS needs " + string.Join(", ", missing) + " in " + sl);
+        }
+        string input = info.EnvironmentVariables["ANYPS5_INPUT_CONFIG"];
+        if (!string.IsNullOrEmpty(input) && !File.Exists(Path.Combine(dir, input)))
+            throw new IOException("Input mapping file missing: " + input);
+        return info;
+    }
+
+    bool TakeGameSlot()
+    {
+        if (gameSlot != null) ReleaseGameSlot();
+        var slot = new Mutex(false, @"Global\BluOneGame");
+        try {
+            bool held;
+            try { held = slot.WaitOne(0); } catch (AbandonedMutexException) { held = true; }
+            if (!held) { Banner(Yellow, "Another game run holds the shared game slot."); return false; }
+            gameSlot = slot;
+            foreach (var p in Process.GetProcesses()) using (p) {
+                if (!Regex.IsMatch(p.ProcessName, @"^(RocketLeague|VALORANT(?:-Win64-Shipping)?|blu|game_scarlett_master|FortniteClient.*|cs2|r5apex|eldenring)$", RegexOptions.IgnoreCase)
+                    && !library.Any(g => g.Path.Length > 0 && string.Equals(Path.GetFileNameWithoutExtension(g.Path), p.ProcessName, StringComparison.OrdinalIgnoreCase))) continue;
+                Banner(Yellow, "Close " + p.ProcessName + " before starting another game.");
+                ReleaseGameSlot();
+                return false;
+            }
+            return true;
+        } catch (Exception ex) {
+            if (gameSlot != null) ReleaseGameSlot();
+            Banner(Red, "Could not acquire the game slot: " + ex.Message);
+            return false;
+        } finally { if (gameSlot == null) slot.Dispose(); }
+    }
+
+    void ReleaseGameSlot()
+    {
+        if (gameSlot == null) return;
+        gameSlot.ReleaseMutex(); gameSlot.Dispose(); gameSlot = null;
+    }
+}
