@@ -69,7 +69,7 @@ partial class BluLauncher
             fileList.Text = lines.Count > 0 ? string.Join("\r\n", lines) : "None yet. Drop a folder laid out like the game's folder, or a .zip, on this tab.";
         }
         catch (Exception ex) { Say("Mods not listed: " + ex.Message, Yellow); }
-        finally { listingMods = false; }
+        finally { listingMods = false; ShowAllModsButton(); }
     }
 
     // What the newest Xbox run's log says about each DLL mod, by file name without .dll; runAt: when that run started.
@@ -236,6 +236,47 @@ partial class BluLauncher
             Say("Mod " + name + " moved to the Recycle Bin.", Dim);
         }
         catch (Exception ex) { Say("Could not remove " + name + ": " + ex.Message, Yellow); }
+        ListMods();
+    }
+
+    // "Turn all mods off" remembers which were on in mods\all-off.txt; while that file is there the button says
+    // "Turn mods back on" and turns on exactly those (a mod added meanwhile stays as it is).
+    string AllOffList { get { return Path.Combine(modsDir, "all-off.txt"); } }
+
+    void ShowAllModsButton()
+    {
+        var b = F<Button>("AllModsButton");
+        if (b != null) b.Content = File.Exists(AllOffList) ? "Turn mods back on" : "Turn all mods off";
+    }
+
+    void ToggleAllMods()
+    {
+        try
+        {
+            Directory.CreateDirectory(modsDir);
+            if (File.Exists(AllOffList))
+            {
+                int n = 0;
+                foreach (var name in File.ReadAllLines(AllOffList).Where(l => l.Trim().Length > 0))
+                {
+                    if (name == "files") { if (Directory.Exists(FilesOffDir) && !Directory.Exists(FilesDir)) { Directory.Move(FilesOffDir, FilesDir); n++; } continue; }
+                    string dll = Path.Combine(modsDir, Path.GetFileName(name)), off = dll + ".off";
+                    if (File.Exists(off) && !File.Exists(dll)) { File.Move(off, dll); n++; }
+                }
+                File.Delete(AllOffList);
+                Say(string.Format("{0} mod{1} back on from the next start.", n, n == 1 ? "" : "s"), Green);
+            }
+            else
+            {
+                var was = new List<string>();
+                foreach (var f in Directory.GetFiles(modsDir, "*.dll")) { File.Move(f, f + ".off"); was.Add(Path.GetFileName(f)); }
+                if (Directory.Exists(FilesDir) && !Directory.Exists(FilesOffDir) && Directory.EnumerateFileSystemEntries(FilesDir).Any()) { Directory.Move(FilesDir, FilesOffDir); was.Add("files"); }
+                if (was.Count == 0) { Say("No mod is on.", Dim); return; }
+                File.WriteAllLines(AllOffList, was);
+                Say(string.Format("All mods off from the next start ({0}). Turn mods back on restores them.", was.Count), Green);
+            }
+        }
+        catch (Exception ex) { Say("Mods not switched: " + ex.Message, Yellow); }
         ListMods();
     }
 

@@ -532,6 +532,7 @@
               <StackPanel Grid.Row="6" Orientation="Horizontal" Margin="0,14,0,0">
                 <Button x:Name="OpenModsButton" Style="{StaticResource Btn}" Content="Open mods folder"/>
                 <Button x:Name="RefreshModsButton" Style="{StaticResource Btn}" Content="Refresh"/>
+                <Button x:Name="AllModsButton" Style="{StaticResource Btn}" Content="Turn all mods off" ToolTip="Play without any mod, then turn back on exactly the ones that were on"/>
               </StackPanel>
             </Grid>
           </Border>

@@ -171,6 +171,7 @@ partial class BluLauncher
         var modsPage = F<FrameworkElement>("ModsPage"); modsPage.AllowDrop = true; modsPage.Drop += DropOnMods; modsPage.DragOver += DragOverMods;
         On("OpenModsButton", OpenModsFolder);
         On("RefreshModsButton", ListMods);
+        On("AllModsButton", ToggleAllMods);
         filesOn.Checked += delegate { SetFiles(true); };
         filesOn.Unchecked += delegate { SetFiles(false); };
         On("CheckPcButton", () => { Tab(0); RunRig("-Check"); });
