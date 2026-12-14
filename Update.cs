@@ -11,7 +11,7 @@ using System.Threading;
 
 partial class BluLauncher
 {
-    public const string LauncherVersion = "1.1.1";
+    public const string LauncherVersion = "1.1.2";
     const string DefaultUpdateRepo = "";
 
     void InitUpdate()
