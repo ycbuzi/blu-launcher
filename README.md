@@ -14,6 +14,8 @@ The launcher keeps a library of games with separate settings for each. It embeds
 | ![Xbox game settings and live view](docs/images/xbox.png) | ![PS5 game settings](docs/images/ps5.png) |
 | **Mods** | **Tools** |
 | ![Mods tab: DLL and file mods](docs/images/mods.png) | ![Tools tab: checks, setup, folders, Discord](docs/images/tools.png) |
+| **Runs** (during a run) | |
+| ![Runs tab: run history and log viewer](docs/images/runs.png) | |
 
 The screenshots use a demo folder and no game.
 

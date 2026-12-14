@@ -599,10 +599,10 @@
             </ScrollViewer>
           </Border>
         </Grid>
-        <Border x:Name="EmbeddedGameBorder" Grid.Row="3" Style="{StaticResource Card}" Visibility="Collapsed" Padding="8">
+        <Border x:Name="EmbeddedGameBorder" Grid.Row="3" Style="{StaticResource Card}" Background="#FF12141A" Visibility="Collapsed" Padding="8">
           <Grid>
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-            <DockPanel Grid.Row="0" Margin="4,0,4,8">
+            <DockPanel Grid.Row="0" Margin="4,0,4,8" LastChildFill="False">
               <TextBlock Text="Game window" Foreground="{StaticResource Dim}" VerticalAlignment="Center"/>
               <Button x:Name="DetachGameButton" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Detach" Padding="12,5" ToolTip="Return the game to its own window."/>
             </DockPanel>

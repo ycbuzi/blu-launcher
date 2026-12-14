@@ -222,9 +222,24 @@ partial class BluLauncher
 
     void Tab(int index) { F<RadioButton>(new[] { "TabActivity", "TabMods", "TabTools", "TabRuns" }[index]).IsChecked = true; }
 
+    // The embedded game shares the page area with the tabs, so it shows on Activity only;
+    // on Mods, Runs or Tools it is hidden (the game keeps running) and comes back on Activity.
+    int shownPage;
+    bool gameEmbedding;
+
+    void ShowEmbed(bool on)
+    {
+        gameEmbedding = on;
+        var border = Window == null ? null : Window.FindName("EmbeddedGameBorder") as FrameworkElement;
+        if (border != null) border.Visibility = on && shownPage == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     void ShowPage(int index)
     {
+        shownPage = index;
         for (int i = 0; i < pages.Length; i++) pages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
+        ShowEmbed(gameEmbedding);
+        if (index == 0 && embeddedWindow != IntPtr.Zero) Window.Dispatcher.BeginInvoke(new Action(ResizeEmbeddedWindow), System.Windows.Threading.DispatcherPriority.Loaded);
         if (index == 1) ListMods();
         if (index == 3) ListRuns();
     }
@@ -928,7 +943,7 @@ partial class BluLauncher
         if (embeddedWindow != IntPtr.Zero && !IsWindow(embeddedWindow)) { embeddedWindow = IntPtr.Zero; embeddedParent = IntPtr.Zero; }
         if (embeddedWindow != IntPtr.Zero) { ResizeEmbeddedWindow(); return; }
         if (gamePid == 0) return;
-        F<FrameworkElement>("EmbeddedGameBorder").Visibility = Visibility.Visible;
+        ShowEmbed(true);
         if (embeddedGameHost.HostHandle == IntPtr.Zero) return;
         IntPtr gameWindow = FindVisibleGameWindow(gamePid);
         if (gameWindow == IntPtr.Zero || gameWindow == new WindowInteropHelper(Window).Handle) return;
@@ -943,7 +958,7 @@ partial class BluLauncher
         embeddedWindow = gameWindow;
         embeddedParent = parent;
         embeddedStyle = style;
-        F<FrameworkElement>("EmbeddedGameBorder").Visibility = Visibility.Visible;
+        ShowEmbed(true);
         ResizeEmbeddedWindow();
         Say("Game window embedded in the launcher. Use Detach to pop it out.", Dim);
     }
@@ -971,8 +986,7 @@ partial class BluLauncher
         }
         embeddedWindow = IntPtr.Zero;
         embeddedParent = IntPtr.Zero;
-        var border = Window == null ? null : Window.FindName("EmbeddedGameBorder") as FrameworkElement;
-        if (border != null) border.Visibility = Visibility.Collapsed;
+        ShowEmbed(false);
     }
 
     static double CommitFreeGB()
@@ -989,7 +1003,8 @@ sealed class EmbeddedGameHost : HwndHost
 
     protected override HandleRef BuildWindowCore(HandleRef parent)
     {
-        child = CreateWindowEx(0, "Static", "", 0x50000000, 0, 0, 1, 1, parent.Handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        // SS_BLACKRECT (4): black until the game window covers it, not a white dialog face.
+        child = CreateWindowEx(0, "Static", "", 0x50000004, 0, 0, 1, 1, parent.Handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
         if (child == IntPtr.Zero) throw new InvalidOperationException("Could not create the embedded game host window.");
         return new HandleRef(this, child);
     }
