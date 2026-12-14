@@ -172,6 +172,8 @@ partial class BluLauncher
         On("OpenModsButton", OpenModsFolder);
         On("RefreshModsButton", ListMods);
         On("AllModsButton", ToggleAllMods);
+        On("CopyGameFileButton", CopyGameFile);
+        On("ExportModsButton", ExportMods);
         filesOn.Checked += delegate { SetFiles(true); };
         filesOn.Unchecked += delegate { SetFiles(false); };
         On("CheckPcButton", () => { Tab(0); RunRig("-Check"); });

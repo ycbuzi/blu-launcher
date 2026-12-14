@@ -54,8 +54,7 @@ partial class BluLauncher
             bool on = Directory.Exists(FilesDir), off = !on && Directory.Exists(FilesOffDir);
             filesOn.IsChecked = on || !off;
             var dir = on ? FilesDir : off ? FilesOffDir : null;
-            string gameDir = null;
-            try { var g = GamePath; if (g.Length > 0 && File.Exists(g)) gameDir = IsPs5 ? Path.Combine(Path.GetDirectoryName(g), "app0") : Path.GetDirectoryName(g); } catch { }
+            string gameDir = GameDataDir();
             var lines = new List<string>();
             int replaces = 0, fresh = 0, read = 0;
             var used = FilesReadLastRun();
@@ -438,6 +437,86 @@ partial class BluLauncher
     {
         e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
+    }
+
+    // The folder file mods mirror: the Xbox game's folder, or the PS5 game's app0. Null when the game is not set.
+    string GameDataDir()
+    {
+        try { var g = GamePath; if (g.Length > 0 && File.Exists(g)) return IsPs5 ? Path.Combine(Path.GetDirectoryName(g), "app0") : Path.GetDirectoryName(g); } catch { }
+        return null;
+    }
+
+    // Copies game files into the file mods at the same relative path, so a mod starts from the game's own bytes. Big
+    // files are copied off the UI thread; a copy that would leave under 2 GB free on the mods drive is refused.
+    void CopyGameFile()
+    {
+        var gameDir = GameDataDir();
+        if (gameDir == null || !Directory.Exists(gameDir)) { Say("Set the game first: file mods mirror its folder.", Yellow); return; }
+        var d = new Microsoft.Win32.OpenFileDialog { Title = "Game files to copy into the file mods", Multiselect = true, InitialDirectory = gameDir };
+        if (d.ShowDialog(Window) != true) return;
+        string root = Path.GetFullPath(gameDir).TrimEnd('\\') + "\\";
+        string target = Directory.Exists(FilesOffDir) ? FilesOffDir : FilesDir;
+        var jobs = new List<KeyValuePair<string, string>>();
+        long total = 0;
+        foreach (var f in d.FileNames)
+        {
+            var full = Path.GetFullPath(f);
+            if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase)) { Say(Path.GetFileName(f) + " is not inside the game's folder (" + gameDir + "): not copied.", Yellow); continue; }
+            var dest = Path.Combine(target, full.Substring(root.Length));
+            if (File.Exists(dest) && MessageBox.Show(Window, full.Substring(root.Length) + " is already in the file mods. Replace it with the game's own?", "BLU Launcher", MessageBoxButton.YesNo) != MessageBoxResult.Yes) continue;
+            jobs.Add(new KeyValuePair<string, string>(full, dest));
+            total += new FileInfo(full).Length;
+        }
+        if (jobs.Count == 0) return;
+        Directory.CreateDirectory(target);
+        long free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(target))).AvailableFreeSpace;
+        if (total > free - (2L << 30)) { Say(string.Format("Not copied: {0:N1} GB would leave under 2 GB free on {1}.", total / 1073741824.0, Path.GetPathRoot(target)), Yellow); return; }
+        Say(string.Format("Copying {0} game file(s), {1:N1} MB...", jobs.Count, total / 1048576.0), Dim);
+        System.Threading.ThreadPool.QueueUserWorkItem(delegate
+        {
+            string error = null;
+            try { foreach (var j in jobs) { Directory.CreateDirectory(Path.GetDirectoryName(j.Value)); File.Copy(j.Key, j.Value, true); } }
+            catch (Exception ex) { error = ex.Message; }
+            Window.Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (error != null) Say("Copy failed: " + error, Yellow);
+                else Say(string.Format("Copied {0} game file(s) into the file mods. Edit them there; the game reads them from the next start.", jobs.Count), Green);
+                ListMods();
+            }));
+        });
+    }
+
+    // Saves the mods that are on as one zip: DLL mods at the top (Xbox), file mods under files\. InstallZip reads that
+    // layout back (DLLs into mods, the rest into the file mods with the shared top folder dropped).
+    void ExportMods()
+    {
+        var dlls = IsPs5 || !Directory.Exists(modsDir) ? new string[0] : Directory.GetFiles(modsDir, "*.dll");
+        var files = Directory.Exists(FilesDir) ? Directory.GetFiles(FilesDir, "*", SearchOption.AllDirectories) : new string[0];
+        if (dlls.Length + files.Length == 0) { Say("No mods are on, so there is nothing to export.", Yellow); return; }
+        var d = new Microsoft.Win32.SaveFileDialog { Title = "Save the mods as", Filter = "Zip (*.zip)|*.zip", FileName = (IsPs5 ? "ps5-mods-" : "mods-") + DateTime.Now.ToString("yyyyMMdd") + ".zip" };
+        if (d.ShowDialog(Window) != true) return;
+        var zipPath = d.FileName;
+        string filesDir = FilesDir;
+        Say(string.Format("Exporting {0} DLL mod(s) and {1} file mod(s)...", dlls.Length, files.Length), Dim);
+        System.Threading.ThreadPool.QueueUserWorkItem(delegate
+        {
+            string error = null;
+            try
+            {
+                if (File.Exists(zipPath)) File.Delete(zipPath);
+                using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+                {
+                    foreach (var f in dlls) zip.CreateEntryFromFile(f, Path.GetFileName(f), CompressionLevel.Optimal);
+                    foreach (var f in files) zip.CreateEntryFromFile(f, "files/" + f.Substring(filesDir.Length + 1).Replace('\\', '/'), CompressionLevel.Fastest);
+                }
+            }
+            catch (Exception ex) { error = ex.Message; try { File.Delete(zipPath); } catch { } }
+            Window.Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (error != null) Say("Export failed: " + error, Yellow);
+                else Say("Exported the mods to " + zipPath + ". Add mod... or a drop on the Mods tab installs them again.", Green);
+            }));
+        });
     }
 
     void OpenModsFolder()

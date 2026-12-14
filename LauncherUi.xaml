@@ -533,6 +533,8 @@
                 <Button x:Name="OpenModsButton" Style="{StaticResource Btn}" Content="Open mods folder"/>
                 <Button x:Name="RefreshModsButton" Style="{StaticResource Btn}" Content="Refresh"/>
                 <Button x:Name="AllModsButton" Style="{StaticResource Btn}" Content="Turn all mods off" ToolTip="Play without any mod, then turn back on exactly the ones that were on"/>
+                <Button x:Name="CopyGameFileButton" Style="{StaticResource Btn}" Content="Copy a game file..." ToolTip="Copy one of the game's files into the file mods at the same path, ready to edit"/>
+                <Button x:Name="ExportModsButton" Style="{StaticResource Btn}" Content="Export mods..." ToolTip="Save the mods that are on as one .zip, which Add mod... (or a drop on this tab) installs again"/>
               </StackPanel>
             </Grid>
           </Border>
