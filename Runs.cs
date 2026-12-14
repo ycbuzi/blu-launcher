@@ -178,6 +178,7 @@ partial class BluLauncher
                         sb.AppendLine("Exit " + cells[4] + ": " + ExitMeaning((int)code) + ".");
                 }
             }
+            if (System.IO.Path.GetFileName(path).StartsWith("blu-nvidia-play-")) sb.AppendLine(ModsSummary(path));
             var lines = ReadTail(path, 8 << 20);
             var errs = lines.Where(l => ErrorLine.IsMatch(l)).ToList();
             sb.AppendLine().AppendLine(string.Format("Errors and warnings: {0} (the last {1}):", errs.Count, Math.Min(25, errs.Count)));

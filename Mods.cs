@@ -83,22 +83,70 @@ partial class BluLauncher
             var f = new DirectoryInfo(logsDir).GetFiles("blu-nvidia-play-*.log").OrderByDescending(x => x.CreationTime).FirstOrDefault();
             if (f == null) return status;
             runAt = f.CreationTime;
-            using (var s = new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-            using (var r = new StreamReader(s))
-            {
-                // The mods load before the title's first line, so the head of the log is enough.
-                string line; int n = 0;
-                while ((line = r.ReadLine()) != null && n++ < 20000)
-                {
-                    var m = Regex.Match(line, @"^Mod (.+) loaded \(");
-                    if (m.Success) { status[m.Groups[1].Value] = "loaded"; continue; }
-                    m = Regex.Match(line, @"^Mod (.+) did not load \(Windows error (\d+)\)");
-                    if (m.Success) status[m.Groups[1].Value] = m.Groups[2].Value;
-                }
-            }
+            string files;
+            return ModsInLog(f.FullName, out files);
         }
         catch { }
         return status;
+    }
+
+    // The mod lines of one run's log, by DLL name without .dll: "loaded", or the Windows error number of a DLL that
+    // did not load; files: blu-hle's loose-file mods line, or null. The mods load before the title's first line, so
+    // the head of the log is enough.
+    static Dictionary<string, string> ModsInLog(string path, out string files)
+    {
+        var status = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        files = null;
+        using (var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var r = new StreamReader(s))
+        {
+            string line; int n = 0;
+            while ((line = r.ReadLine()) != null && n++ < 20000)
+            {
+                var m = Regex.Match(line, @"^Mod (.+) loaded \(");
+                if (m.Success) { status[m.Groups[1].Value] = "loaded"; continue; }
+                m = Regex.Match(line, @"^Mod (.+) did not load \(Windows error (\d+)\)");
+                if (m.Success) { status[m.Groups[1].Value] = m.Groups[2].Value; continue; }
+                if (files == null && line.Contains("loose-file mods")) files = line.Trim();
+            }
+        }
+        return status;
+    }
+
+    // One line per mod for the crash summary: what that run's log says.
+    static string ModsSummary(string path)
+    {
+        string files;
+        var mods = ModsInLog(path, out files);
+        var parts = mods.OrderBy(k => k.Key).Select(k => k.Value == "loaded" ? k.Key + " loaded" : k.Key + " did not load (" + LoadErrorMeaning(k.Value) + ")").ToList();
+        var m = files == null ? null : Regex.Match(files, @"files\s*=\s*(\d+)");
+        if (m != null && m.Success) parts.Add("file mods: " + m.Groups[1].Value + " files");
+        return parts.Count == 0 ? "Mods: none." : "Mods: " + string.Join("; ", parts) + ".";
+    }
+
+    // What a DLL is by its PE header, before any run: null for a 64-bit (x64) Windows DLL, else why it cannot load.
+    static string DllProblem(string path)
+    {
+        try
+        {
+            using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            using (var r = new BinaryReader(f))
+            {
+                if (f.Length < 0x40 || r.ReadUInt16() != 0x5A4D) return "not a Windows DLL";
+                f.Position = 0x3C; int pe = r.ReadInt32();
+                if (pe <= 0 || pe > f.Length - 6) return "not a Windows DLL";
+                f.Position = pe;
+                if (r.ReadUInt32() != 0x00004550) return "not a Windows DLL";
+                switch (r.ReadUInt16())
+                {
+                    case 0x8664: return null;
+                    case 0x014C: return "a 32-bit DLL; the game is 64-bit";
+                    case 0xAA64: return "an ARM64 DLL; the game is x64";
+                    default: return "not an x64 Windows DLL";
+                }
+            }
+        }
+        catch (Exception ex) { return "not readable: " + ex.Message; }
     }
 
     static string LoadErrorMeaning(string code)
@@ -127,7 +175,9 @@ partial class BluLauncher
         DateTime added = DateTime.MinValue;
         try { added = File.GetCreationTime(file); } catch { }
         string said;
-        if (!on) { text = "off"; brush = Dim; }
+        var problem = DllProblem(file);
+        if (!on) { text = problem != null ? "off (" + problem + ")" : "off"; brush = Dim; }
+        else if (problem != null) { text = "will not load: " + problem; brush = Red; }
         else if (runAt == DateTime.MinValue || added > runAt) { text = "not run yet"; brush = Dim; }
         else if (!status.TryGetValue(Path.GetFileNameWithoutExtension(name), out said)) { text = "not in the last run"; brush = Yellow; }
         else if (said == "loaded") { text = "loaded in the last run"; brush = Green; }
@@ -136,11 +186,31 @@ partial class BluLauncher
         DockPanel.SetDock(note, Dock.Right);
         row.Children.Add(note);
 
-        var c = new CheckBox { Content = name, IsChecked = on, VerticalAlignment = VerticalAlignment.Center };
+        var c = new CheckBox { Content = name, IsChecked = on, VerticalAlignment = VerticalAlignment.Center, ToolTip = DllAbout(file) };
         c.Checked += delegate { SetDll(name, true); };
         c.Unchecked += delegate { SetDll(name, false); };
         row.Children.Add(c);
         dllPanel.Children.Add(row);
+    }
+
+    // The tooltip of a DLL row: its own name, version and maker, as its version resource gives them, and its size.
+    static string DllAbout(string path)
+    {
+        try
+        {
+            var v = System.Diagnostics.FileVersionInfo.GetVersionInfo(path);
+            var lines = new List<string>();
+            var title = string.IsNullOrWhiteSpace(v.FileDescription) ? v.ProductName : v.FileDescription;
+            if (!string.IsNullOrWhiteSpace(title)) lines.Add(title.Trim());
+            var ver = string.IsNullOrWhiteSpace(v.ProductVersion) ? v.FileVersion : v.ProductVersion;
+            if (!string.IsNullOrWhiteSpace(ver)) lines.Add("Version " + ver.Trim());
+            if (!string.IsNullOrWhiteSpace(v.CompanyName)) lines.Add("By " + v.CompanyName.Trim());
+            long size = new FileInfo(path).Length;
+            lines.Add(size >= 1 << 20 ? (size / 1048576.0).ToString("N1") + " MB" : (size / 1024.0).ToString("N0") + " KB");
+            lines.Add("Added " + File.GetCreationTime(path).ToString("d MMM yyyy HH:mm"));
+            return string.Join("\n", lines);
+        }
+        catch { return null; }
     }
 
     void SetDll(string name, bool on)
