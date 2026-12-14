@@ -4,6 +4,7 @@
 // left/right changes a list's choice, a slider or the tab; A presses, B backs out, Start plays, LB/RB switch tabs.
 // Keys go to this process's own focused window only; nothing is read while another program is in front.
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -43,7 +44,25 @@ partial class BluLauncher
         ushort x, j;
         bool hasX = ReadXInput(out x), hasJ = ReadJoystick(out j);
         buttons = (ushort)(x | j);
+        SayPads(hasX);
         return hasX || hasJ;
+    }
+
+    // Says in the log when a pad comes or goes, and what kind, so a pad that does nothing is easy to tell from one
+    // the launcher never saw. The first look says nothing unless a pad is there.
+    string padsSaid;
+    void SayPads(bool xbox)
+    {
+        var kinds = new List<string>();
+        if (xbox || joyXbox > 0) kinds.Add("Xbox");
+        int sony = joySony.Count(k => k), other = joyIds.Length - sony - joyXbox;
+        if (sony > 0) kinds.Add("PlayStation");
+        if (other > 0) kinds.Add(other == 1 ? "a USB pad" : other + " USB pads");
+        var now = string.Join(", ", kinds);
+        if (now == padsSaid) return;
+        if (padsSaid != null || now.Length > 0)
+            Say(now.Length > 0 ? "Controller: " + now + "." : "Controller disconnected.", Dim);
+        padsSaid = now;
     }
 
     bool ReadXInput(out ushort buttons)
@@ -79,6 +98,7 @@ partial class BluLauncher
     [DllImport("winmm.dll", EntryPoint = "joyGetDevCapsW")] static extern int joyGetDevCaps(UIntPtr id, IntPtr caps, uint size);
 
     int[] joyIds = new int[0];  // the joysticks found by the last scan
+    int joyXbox;
     bool[] joySony = new bool[0]; // Sony pads number Cross 2 and Circle 3; Xbox-style HID pads A 1 and B 2
     DateTime joyScanAt;
 
@@ -98,6 +118,8 @@ partial class BluLauncher
             }
             joyIds = ids.ToArray();
             joySony = joyIds.Select(id => JoyVendor((uint)id) == 0x054C).ToArray();
+            // Xbox pads show here too (vendor 045E), beside XInput: same buttons, so only the name needs telling apart.
+            joyXbox = joyIds.Count(id => JoyVendor((uint)id) == 0x045E);
             PadLog("joysticks: " + string.Join(", ", joyIds.Select((id, k) => id + (joySony[k] ? " sony" : " other"))));
         }
         bool any = false;
