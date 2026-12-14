@@ -119,6 +119,10 @@ partial class BluLauncher
                 if (m.Success) { status[m.Groups[1].Value] = "loaded"; continue; }
                 m = Regex.Match(line, @"^Mod (.+) did not load \(Windows error (\d+)\)");
                 if (m.Success) { status[m.Groups[1].Value] = m.Groups[2].Value; continue; }
+                // blu.exe's tracing form (blu-gpu streamline::load_mod), the one release builds write:
+                // "mod NAME (blu\mods): loaded dll=..." or "mod NAME (blu\mods): did not load dll=... code=N".
+                m = Regex.Match(line, @"\bmod (.+?) \(blu\\mods\): (loaded|did not load)\b(?:.*\bcode=(\d+))?");
+                if (m.Success) { status[m.Groups[1].Value] = m.Groups[2].Value == "loaded" ? "loaded" : (m.Groups[3].Success ? m.Groups[3].Value : "0"); continue; }
                 if (files == null && line.Contains("loose-file mods")) files = line.Trim();
             }
         }
