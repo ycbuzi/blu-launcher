@@ -57,7 +57,8 @@ partial class BluLauncher
             string gameDir = null;
             try { var g = GamePath; if (g.Length > 0 && File.Exists(g)) gameDir = IsPs5 ? Path.Combine(Path.GetDirectoryName(g), "app0") : Path.GetDirectoryName(g); } catch { }
             var lines = new List<string>();
-            int replaces = 0, fresh = 0;
+            int replaces = 0, fresh = 0, read = 0;
+            var used = FilesReadLastRun();
             if (dir != null)
             {
                 var all = Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Take(1001).ToList();
@@ -72,16 +73,48 @@ partial class BluLauncher
                         if (known) replaces++; else fresh++;
                         tag = known ? "  replaces" : "  new";
                     }
+                    if (used != null && used.Contains(rel.Replace('/', '\\').ToLowerInvariant())) { tag += ", read in the last run"; read++; }
                     lines.Add(string.Format("{0,-60} {1,10}{2}", rel, size >= 1 << 20 ? (size / 1048576.0).ToString("N1") + " MB" : (size / 1024.0).ToString("N0") + " KB", tag));
                 }
                 if (all.Count > 1000) lines.Add("... and more");
             }
             if (lines.Count > 0 && gameDir != null)
-                lines.Insert(0, string.Format("{0} {1} the game's own files, {2} new (the game reads a new file only if it asks for that name).\r\n", replaces, replaces == 1 ? "replaces" : "replace", fresh));
+                lines.Insert(0, string.Format("{0} {1} the game's own files, {2} new (the game reads a new file only if it asks for that name).{3}\r\n", replaces, replaces == 1 ? "replaces" : "replace", fresh,
+                    used == null ? "" : string.Format(" The last run read {0} of them.", read)));
             fileList.Text = lines.Count > 0 ? string.Join("\r\n", lines) : "None yet. Drop a folder laid out like the game's folder, or a .zip, on this tab.";
         }
         catch (Exception ex) { Say("Mods not listed: " + ex.Message, Yellow); }
         finally { listingMods = false; ShowAllModsButton(); }
+    }
+
+    // The file mods the newest run of this edition read, as lower-case paths joined by \, from its log: blu-hle files.rs
+    // ("loose-file mod used in place of the game's file file=KEY") or AnyPS5 libc ("loose-file mod: /app0/KEY comes
+    // from ..."). Null when there is no run log, or the run had no file mods.
+    HashSet<string> FilesReadLastRun()
+    {
+        try
+        {
+            var dir = EditionLogs;
+            if (!Directory.Exists(dir)) return null;
+            var f = new DirectoryInfo(dir).GetFiles(IsPs5 ? "anyps5-*.log" : "blu-nvidia-play-*.log").OrderByDescending(x => x.CreationTime).FirstOrDefault();
+            if (f == null) return null;
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool listed = false;
+            using (var st = new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var r = new StreamReader(st))
+            {
+                string line; int n = 0;
+                while ((line = r.ReadLine()) != null && n++ < 200000)
+                {
+                    if (line.Contains("loose-file mods")) listed = true;
+                    var m = Regex.Match(line, @"loose-file mod used in place of the game's file\s+file=(.+?)\s*$");
+                    if (!m.Success) m = Regex.Match(line, @"loose-file mod: /app0/(.+?) comes from ");
+                    if (m.Success) used.Add(m.Groups[1].Value.Replace('/', '\\').ToLowerInvariant());
+                }
+            }
+            return listed ? used : null;
+        }
+        catch { return null; }
     }
 
     // What the newest Xbox run's log says about each DLL mod, by file name without .dll; runAt: when that run started.
