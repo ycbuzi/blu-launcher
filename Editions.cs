@@ -262,12 +262,12 @@ partial class BluLauncher
             if (game != null && !game.Xbox) ShowSmooth();
         }
         var xbox = IsPs5 ? Visibility.Collapsed : Visibility.Visible;
-        foreach (string name in new[] { "XboxSettings", "TabMods", "ModsFolderButton", "CheckPcButton", "DiscordPanel", "VramCard" })
+        foreach (string name in new[] { "XboxSettings", "CheckPcButton", "DiscordPanel", "VramCard" })
             F<FrameworkElement>(name).Visibility = xbox;
         F<FrameworkElement>("PsSettings").Visibility = IsPs5 ? Visibility.Visible : Visibility.Collapsed;
         F<Button>("LastRunButton").Content = IsPs5 ? "Open last AnyPS5 log" : "Sum up the last run";
         F<Button>("RemoveGameButton").IsEnabled = editionBox.SelectedIndex > 1 && !Running();
-        if (F<RadioButton>("TabMods").IsChecked == true && IsPs5) Tab(0);
+        ShowModsEdition();
         if (started != null && !Running() && runPs5 != IsPs5) {
             // Clear the previous edition's telemetry and log before switching.
             started = null; gamePid = 0; logPath = null;
@@ -326,6 +326,10 @@ partial class BluLauncher
                 throw new FormatException("Use NAME=value for each advanced environment setting.");
             info.EnvironmentVariables[line.Substring(0, at)] = line.Substring(at + 1);
         }
+        // File mods (AnyPS5 libc, ANYPS5_MODS_FILES): mods\ps5\files replaces /app0's files at the same paths. A value
+        // set under Advanced wins.
+        if (string.IsNullOrEmpty(info.EnvironmentVariables["ANYPS5_MODS_FILES"]) && Directory.Exists(FilesDir) && Directory.EnumerateFiles(FilesDir, "*", SearchOption.AllDirectories).Any())
+            info.EnvironmentVariables["ANYPS5_MODS_FILES"] = FilesDir;
         string dlss = info.EnvironmentVariables["ANYPS5_DLSS"];
         if (!string.IsNullOrEmpty(dlss) && dlss != "off") {
             string sl = info.EnvironmentVariables["ANYPS5_STREAMLINE_DIR"];

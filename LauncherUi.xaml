@@ -505,7 +505,7 @@
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
-                <RowDefinition Height="2*"/>
+                <RowDefinition x:Name="DllRow" Height="2*"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="3*"/>
@@ -513,11 +513,11 @@
               </Grid.RowDefinitions>
               <TextBlock Style="{StaticResource Note}" Text="Mods load when the game starts, so changes here count from the next start. Only use mods you trust: a DLL mod runs inside the game with your account's rights."/>
               <DockPanel Grid.Row="1" Margin="0,14,0,8">
-                <TextBlock Text="DLL mods" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                <TextBlock Text="  code mods, scripts" Foreground="{StaticResource Dim}" VerticalAlignment="Center"/>
+                <TextBlock x:Name="DllTitle" Text="DLL mods" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <TextBlock x:Name="DllSub" Text="  code mods, scripts" Foreground="{StaticResource Dim}" VerticalAlignment="Center"/>
                 <Button x:Name="AddDllButton" Style="{StaticResource Btn}" DockPanel.Dock="Right" HorizontalAlignment="Right" Margin="0" Content="Add mod..."/>
               </DockPanel>
-              <Border Grid.Row="2" Background="#28070910" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="14,8">
+              <Border x:Name="DllBox" Grid.Row="2" Background="#28070910" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="14,8">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="DllPanel"/></ScrollViewer>
               </Border>
               <DockPanel Grid.Row="3" Margin="0,18,0,4">
@@ -526,7 +526,7 @@
                 <CheckBox x:Name="FilesOn" DockPanel.Dock="Right" HorizontalAlignment="Right" Content="On" Margin="0"/>
               </DockPanel>
               <TextBlock Grid.Row="4" Style="{StaticResource Note}" Margin="0,0,0,8"
-                         Text="Drop .dll, .zip or folders on this tab to add them. Put files in mods\files laid out as in the game's folder: mods\files\script.rpf replaces the game's script.rpf, mods\files\x\y.bin replaces x\y.bin."/>
+                         Text="Drop .dll, .zip or folders on this tab to add them. Put files in mods\files laid out as in the game's folder (PS5: mods\ps5\files, laid out as app0): mods\files\script.rpf replaces the game's script.rpf, mods\files\x\y.bin replaces x\y.bin."/>
               <TextBox x:Name="FileList" Grid.Row="5" IsReadOnly="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
                        VerticalContentAlignment="Top" FontFamily="Cascadia Mono, Consolas" FontSize="12" Background="#28070910"/>
               <StackPanel Grid.Row="6" Orientation="Horizontal" Margin="0,14,0,0">

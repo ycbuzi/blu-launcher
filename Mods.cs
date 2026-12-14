@@ -18,8 +18,20 @@ using System.Windows.Media;
 
 partial class BluLauncher
 {
-    string FilesDir { get { return Path.Combine(modsDir, "files"); } }
-    string FilesOffDir { get { return Path.Combine(modsDir, "files.off"); } }
+    // PS5 file mods have a folder of their own, laid out like the game's app0 (AnyPS5 ANYPS5_MODS_FILES); DLL mods are
+    // Xbox only.
+    string ModsRoot { get { return IsPs5 ? Path.Combine(modsDir, "ps5") : modsDir; } }
+    string FilesDir { get { return Path.Combine(ModsRoot, "files"); } }
+    string FilesOffDir { get { return Path.Combine(ModsRoot, "files.off"); } }
+
+    void ShowModsEdition()
+    {
+        F<FrameworkElement>("DllBox").Visibility = IsPs5 ? Visibility.Collapsed : Visibility.Visible;
+        ((RowDefinition)Window.FindName("DllRow")).Height = IsPs5 ? new GridLength(0) : new GridLength(2, GridUnitType.Star);
+        F<TextBlock>("DllTitle").Text = IsPs5 ? "PS5 mods" : "DLL mods";
+        F<TextBlock>("DllSub").Text = IsPs5 ? "  file mods only (DLL mods are Xbox only)" : "  code mods, scripts";
+        if (F<RadioButton>("TabMods").IsChecked == true) ListMods();
+    }
     // Where new file mods go: the folder that is there, so file mods that are off stay off.
     string FilesTarget { get { return Directory.Exists(FilesOffDir) && !Directory.Exists(FilesDir) ? FilesOffDir : FilesDir; } }
 
@@ -43,7 +55,7 @@ partial class BluLauncher
             filesOn.IsChecked = on || !off;
             var dir = on ? FilesDir : off ? FilesOffDir : null;
             string gameDir = null;
-            try { var g = gameBox.Text.Trim(); if (g.Length > 0 && File.Exists(g)) gameDir = Path.GetDirectoryName(g); } catch { }
+            try { var g = GamePath; if (g.Length > 0 && File.Exists(g)) gameDir = IsPs5 ? Path.Combine(Path.GetDirectoryName(g), "app0") : Path.GetDirectoryName(g); } catch { }
             var lines = new List<string>();
             int replaces = 0, fresh = 0;
             if (dir != null)
@@ -241,7 +253,7 @@ partial class BluLauncher
 
     // "Turn all mods off" remembers which were on in mods\all-off.txt; while that file is there the button says
     // "Turn mods back on" and turns on exactly those (a mod added meanwhile stays as it is).
-    string AllOffList { get { return Path.Combine(modsDir, "all-off.txt"); } }
+    string AllOffList { get { return Path.Combine(ModsRoot, "all-off.txt"); } }
 
     void ShowAllModsButton()
     {
@@ -253,7 +265,7 @@ partial class BluLauncher
     {
         try
         {
-            Directory.CreateDirectory(modsDir);
+            Directory.CreateDirectory(ModsRoot);
             if (File.Exists(AllOffList))
             {
                 int n = 0;
@@ -269,7 +281,7 @@ partial class BluLauncher
             else
             {
                 var was = new List<string>();
-                foreach (var f in Directory.GetFiles(modsDir, "*.dll")) { File.Move(f, f + ".off"); was.Add(Path.GetFileName(f)); }
+                if (!IsPs5) foreach (var f in Directory.GetFiles(modsDir, "*.dll")) { File.Move(f, f + ".off"); was.Add(Path.GetFileName(f)); }
                 if (Directory.Exists(FilesDir) && !Directory.Exists(FilesOffDir) && Directory.EnumerateFileSystemEntries(FilesDir).Any()) { Directory.Move(FilesDir, FilesOffDir); was.Add("files"); }
                 if (was.Count == 0) { Say("No mod is on.", Dim); return; }
                 File.WriteAllLines(AllOffList, was);
@@ -312,6 +324,7 @@ partial class BluLauncher
                 Directory.CreateDirectory(modsDir);
                 var ext = Path.GetExtension(p).ToLowerInvariant();
                 if (Directory.Exists(p)) files += CopyTree(p, FilesTarget);
+                else if (ext == ".dll" && IsPs5) skipped.Add(Path.GetFileName(p) + " (DLL mods are Xbox only)");
                 else if (ext == ".dll") InstallDll(p, Path.GetFileName(p), null);
                 else if (ext == ".zip") files += InstallZip(p);
                 else skipped.Add(Path.GetFileName(p));
@@ -362,7 +375,7 @@ partial class BluLauncher
             var root = Path.GetFullPath(FilesTarget) + "\\";
             foreach (var e in entries)
             {
-                if (e.Name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)) { InstallDll(null, e.Name, e); continue; }
+                if (e.Name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)) { if (!IsPs5) InstallDll(null, e.Name, e); continue; }
                 var rel = e.FullName.Replace('/', '\\');
                 if (top != null) rel = rel.Substring(top.Length);
                 if (!rel.Contains("\\") && Regex.IsMatch(rel, @"\.(txt|md|nfo|url|pdf|png|jpe?g|gif)$", RegexOptions.IgnoreCase)) continue;
@@ -396,7 +409,7 @@ partial class BluLauncher
         {
             Directory.CreateDirectory(modsDir);
             if (!Directory.Exists(FilesOffDir)) Directory.CreateDirectory(FilesDir);
-            System.Diagnostics.Process.Start("explorer.exe", "\"" + modsDir + "\"");
+            System.Diagnostics.Process.Start("explorer.exe", "\"" + ModsRoot + "\"");
         }
         catch (Exception ex) { Say("Mods folder not opened: " + ex.Message, Yellow); }
     }
