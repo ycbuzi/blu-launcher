@@ -1,4 +1,5 @@
-// Controller navigation: an Xbox-style pad (XInput) drives the launcher while one of its windows is in front and
+// Controller navigation: an Xbox-style pad (XInput), or else a PlayStation or other HID pad (Windows' joystick API,
+// winmm joyGetPosEx: a DualSense reads there without extra drivers) drives the launcher while one of its windows is in front and
 // no game is running. D-pad or left stick up/down moves between controls (as Tab does, so the focus ring shows),
 // left/right changes a list's choice, a slider or the tab; A presses, B backs out, Start plays, LB/RB switch tabs.
 // Keys go to this process's own focused window only; nothing is read while another program is in front.
@@ -35,7 +36,17 @@ partial class BluLauncher
         padTimer.Start();
     }
 
+    // Both kinds at once: an Xbox pad and a PlayStation pad can each drive the launcher (an XInput pad's own
+    // joystick reading only repeats its buttons, so merging them does no harm).
     bool ReadPad(out ushort buttons)
+    {
+        ushort x, j;
+        bool hasX = ReadXInput(out x), hasJ = ReadJoystick(out j);
+        buttons = (ushort)(x | j);
+        return hasX || hasJ;
+    }
+
+    bool ReadXInput(out ushort buttons)
     {
         buttons = 0;
         if (padApi < 0) return false;
@@ -61,6 +72,72 @@ partial class BluLauncher
         return false;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct JoyInfoEx { public uint Size, Flags, X, Y, Z, R, U, V, Buttons, ButtonNumber, Pov, Reserved1, Reserved2; }
+
+    [DllImport("winmm.dll")] static extern int joyGetPosEx(uint id, ref JoyInfoEx info);
+    [DllImport("winmm.dll", EntryPoint = "joyGetDevCapsW")] static extern int joyGetDevCaps(UIntPtr id, IntPtr caps, uint size);
+
+    int[] joyIds = new int[0];  // the joysticks found by the last scan
+    bool[] joySony = new bool[0]; // Sony pads number Cross 2 and Circle 3; Xbox-style HID pads A 1 and B 2
+    DateTime joyScanAt;
+
+    // HID pads through winmm: buttons 1-based in a mask, the D-pad as a hat in hundredths of a degree, axes 0..65535.
+    // Every pad found counts, so a second pad plugged in later works after the next scan (every 3 s).
+    bool ReadJoystick(out ushort buttons)
+    {
+        buttons = 0;
+        if (DateTime.Now >= joyScanAt)
+        {
+            joyScanAt = DateTime.Now.AddSeconds(3);
+            var ids = new System.Collections.Generic.List<int>();
+            for (uint id = 0; id < 16; id++)
+            {
+                var probe = new JoyInfoEx { Size = (uint)Marshal.SizeOf(typeof(JoyInfoEx)), Flags = 0xFF };
+                if (joyGetPosEx(id, ref probe) == 0) ids.Add((int)id);
+            }
+            joyIds = ids.ToArray();
+            joySony = joyIds.Select(id => JoyVendor((uint)id) == 0x054C).ToArray();
+            PadLog("joysticks: " + string.Join(", ", joyIds.Select((id, k) => id + (joySony[k] ? " sony" : " other"))));
+        }
+        bool any = false;
+        for (int k = 0; k < joyIds.Length; k++)
+        {
+            var j = new JoyInfoEx { Size = (uint)Marshal.SizeOf(typeof(JoyInfoEx)), Flags = 0xFF };
+            if (joyGetPosEx((uint)joyIds[k], ref j) != 0) continue;
+            any = true;
+            bool sony = joySony[k];
+            uint b = j.Buttons;
+            if ((b & (sony ? 2u : 1u)) != 0) buttons |= PadA;
+            if ((b & (sony ? 4u : 2u)) != 0) buttons |= PadB;
+            if ((b & 0x10) != 0) buttons |= PadLB;
+            if ((b & 0x20) != 0) buttons |= PadRB;
+            if ((b & (sony ? 0x200u : 0x80u)) != 0) buttons |= PadStart;     // Options, or Start
+            uint p = j.Pov;
+            if (p <= 36000)
+            {
+                if (p <= 6750 || p >= 29250) buttons |= PadUp;
+                if (p >= 2250 && p <= 15750) buttons |= PadRight;
+                if (p >= 11250 && p <= 24750) buttons |= PadDown;
+                if (p >= 20250 && p <= 33750) buttons |= PadLeft;
+            }
+            int x = (int)j.X - 32767, y = (int)j.Y - 32767;
+            if (y < -Stick) buttons |= PadUp;
+            if (y > Stick) buttons |= PadDown;
+            if (x < -Stick) buttons |= PadLeft;
+            if (x > Stick) buttons |= PadRight;
+        }
+        return any;
+    }
+
+    // JOYCAPSW begins with the USB vendor and product IDs (wMid, wPid); the whole struct is 728 bytes.
+    static int JoyVendor(uint id)
+    {
+        var caps = Marshal.AllocHGlobal(728);
+        try { return joyGetDevCaps(new UIntPtr(id), caps, 728) == 0 ? (ushort)Marshal.ReadInt16(caps) : 0; }
+        finally { Marshal.FreeHGlobal(caps); }
+    }
+
     void PollPad()
     {
         ushort now;
@@ -78,7 +155,9 @@ partial class BluLauncher
         if (pressed == 0) return;
 
         var focus = Keyboard.FocusedElement as DependencyObject;
-        if (focus == null || !(focus is Control)) { var play = F<Button>("PlayButton"); if (Window.IsActive) { play.Focus(); return; } }
+        PadLog(string.Format("pressed 0x{0:X4} focus {1} {2}", pressed, focus == null ? "none" : focus.GetType().Name,
+            focus is FrameworkElement ? ((FrameworkElement)focus).Name : ""));
+        if (focus == null || focus is Window || !(focus is Control)) { var play = F<Button>("PlayButton"); if (Window.IsActive) { play.Focus(); return; } }
         var combo = Owner<ComboBox>(focus);
         bool open = combo != null && combo.IsDropDownOpen;
 
@@ -117,9 +196,18 @@ partial class BluLauncher
     {
         var tabs = new[] { "TabActivity", "TabRuns", "TabMods", "TabTools" }.Select(n => F<RadioButton>(n)).Where(t => t.IsVisible).ToList();
         int at = tabs.FindIndex(t => t.IsChecked == true);
+        PadLog(string.Format("tab step {0} from {1} of {2}", step, at, string.Join(",", tabs.Select(t => t.Name))));
         var next = tabs[((at < 0 ? 0 : at) + step + tabs.Count) % tabs.Count];
         next.IsChecked = true;
         if (focusIt) next.Focus();
+    }
+
+    // BLU_PAD_LOG=<file>: each pad press and what it did, for checking a controller's mapping.
+    static readonly string padLogPath = Environment.GetEnvironmentVariable("BLU_PAD_LOG");
+    static void PadLog(string line)
+    {
+        if (string.IsNullOrEmpty(padLogPath)) return;
+        try { System.IO.File.AppendAllText(padLogPath, DateTime.Now.ToString("HH:mm:ss.f ") + line + "\r\n"); } catch { }
     }
 
     static void Key(byte vk, bool shift = false)
