@@ -465,6 +465,7 @@ partial class BluLauncher
         DetachEmbeddedWindow();
         shadersAtStart = IsPs5 ? -1 : CountShaders();
         startedAt = DateTime.Now;
+        stopAsked = false;
         foreach (var v in new[] { fpsValue, vramValue, memValue, shaderValue, timeValue }) { v.Text = "-"; v.Foreground = Fore; }
         Tab(0);
         // The world needs about 24 GB of commit room while it loads; with less, blu.exe holds back shader compiles and
@@ -522,6 +523,7 @@ partial class BluLauncher
         if (gamePid != 0 && !ids.Contains(gamePid) && Running()) ids.Add(gamePid);
         foreach (var id in ids)
             try { Process.Start(new ProcessStartInfo("taskkill.exe", "/PID " + id + " /T /F") { CreateNoWindow = true, UseShellExecute = false }).WaitForExit(5000); } catch { }
+        stopAsked = true;
         Say("Stopped.", Yellow);
     }
 
@@ -586,8 +588,47 @@ partial class BluLauncher
                     (DateTime.Now - startedAt).TotalSeconds, code != 0 ? string.Format(" with code {0:X8}", code) : ""), code == 0 ? Dim : Red);
             else
                 Say("blu.exe ended" + (code != 0 ? string.Format(" with code {0:X8}", code) : "") + ". \"Sum up the last run\" in Tools reads the log.", code == 0 ? Dim : Red);
+            if (code != 0 && !stopAsked) Explain(code);
             RecordRun(code);
         }
+    }
+
+    bool stopAsked;
+
+    // What a Windows exit code means, for the codes a game run ends with most.
+    static string ExitMeaning(int code)
+    {
+        switch ((uint)code)
+        {
+            case 0xC0000135: return "a DLL it needs is missing";
+            case 0xC0000139: return "a DLL it loaded is missing a function (wrong version)";
+            case 0xC0000142: return "a DLL failed to start";
+            case 0xC0000005: return "it crashed (access violation)";
+            case 0xC000001D: return "it crashed (an instruction this CPU does not have)";
+            case 0xC00000FD: return "it crashed (stack overflow)";
+            case 0xC0000374: return "it crashed (heap corruption)";
+            case 0xC0000409: return "it stopped itself (fail-fast)";
+            case 0x80000003: return "it hit a breakpoint (often an unimplemented console function)";
+            case 0xC0000017: case 0xC000012D: return "Windows ran out of memory (commit)";
+            default: return null;
+        }
+    }
+
+    // After a failed run: say what the code means, and for AnyPS5 name a module that would not load.
+    void Explain(int code)
+    {
+        string meaning = ExitMeaning(code), module = null;
+        if (runPs5 && logPath != null)
+            try
+            {
+                foreach (var line in ReadTail(logPath, 1 << 20))
+                    if (line.StartsWith("Failed to load module: ")) module = line.Substring(23).Trim();
+            }
+            catch { }
+        if (module != null)
+            Banner(Red, "AnyPS5 could not load " + Path.GetFileName(module) + ". The libs folder beside the game does not match this game exe: use the exe built with those libs.");
+        else if (meaning != null)
+            Banner(Red, string.Format("The game ended with {0:X8}: {1}.", code, meaning));
     }
 
     // The play log of this run: the newest blu-*-play-*-<pid>.log written since the start; <pid> is the game process.

@@ -72,7 +72,12 @@ static class SmoothMotion
         return (T)(object)Marshal.GetDelegateForFunctionPointer(p, typeof(T));
     }
 
-    static void Check(int r, string what) { if (r != 0) throw new InvalidOperationException(what + " failed (NVAPI " + r + ")."); }
+    static void Check(int r, string what)
+    {
+        if (r == SettingNotFound && what.StartsWith("Setting Smooth Motion"))
+            throw new InvalidOperationException("this NVIDIA driver does not accept the Smooth Motion profile setting (NVAPI -160). Turn Smooth Motion on for the game in the NVIDIA app instead.");
+        if (r != 0) throw new InvalidOperationException(what + " failed (NVAPI " + r + ").");
+    }
 
     static T WithSession<T>(Func<IntPtr, T> work)
     {

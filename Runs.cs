@@ -26,7 +26,7 @@ partial class BluLauncher
     }
 
     const string RunsHeader = "time,game,edition,seconds,exit,avg_fps,min_fps,peak_vram_gb,errors,warnings,log";
-    static readonly Regex ErrorLine = new Regex(@"(^\S+\s+(ERROR|WARN)\s)|FATAL|panicked|what\(\):|unhandled exception|Unhandled exception|abort", RegexOptions.Compiled);
+    static readonly Regex ErrorLine = new Regex(@"(^\S+\s+(ERROR|WARN)\s)|FATAL|panicked|what\(\):|unhandled exception|Unhandled exception|abort|^Failed to load module|^GetLastError", RegexOptions.Compiled);
     string RunsCsv { get { return Path.Combine(logsDir, "runs.csv"); } }
     TextBox runsTable, logView;
     ListBox logList;
@@ -169,7 +169,14 @@ partial class BluLauncher
             if (File.Exists(RunsCsv))
             {
                 var row = File.ReadAllLines(RunsCsv).LastOrDefault(l => l.EndsWith("," + name));
-                if (row != null) sb.AppendLine(RunsHeader).AppendLine(row);
+                if (row != null)
+                {
+                    sb.AppendLine(RunsHeader).AppendLine(row);
+                    var cells = row.Split(',');
+                    uint code;
+                    if (cells.Length > 4 && uint.TryParse(cells[4], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out code) && ExitMeaning((int)code) != null)
+                        sb.AppendLine("Exit " + cells[4] + ": " + ExitMeaning((int)code) + ".");
+                }
             }
             var lines = ReadTail(path, 8 << 20);
             var errs = lines.Where(l => ErrorLine.IsMatch(l)).ToList();
