@@ -27,12 +27,16 @@ static class Program
 {
     [STAThread]
     // "BLU Launcher.exe --play" starts the game with the saved settings as soon as the window shows (for a shortcut).
+    // "BLU Launcher.exe <mod.zip|mod.dll|folder>..." adds those mods and shows the Mods tab.
     static void Main(string[] args)
     {
         if (args.Length >= 4 && args[0] == "--smooth-motion") { Environment.ExitCode = SmoothMotion.Elevated(args); return; }
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
         var launcher = new BluLauncher();
         if (args.Any(a => a.Equals("--play", StringComparison.OrdinalIgnoreCase))) launcher.Window.ContentRendered += delegate { launcher.Play(); };
+        // Mods given to the exe (dropped on its icon, or "Open with"): .dll, .zip or folders, added as the Mods tab adds them.
+        var mods = args.Where(a => !a.StartsWith("--") && (Directory.Exists(a) || Regex.IsMatch(a, @"\.(dll|zip)$", RegexOptions.IgnoreCase) && File.Exists(a))).ToArray();
+        if (mods.Length > 0) launcher.Window.ContentRendered += delegate { launcher.Tab(1); launcher.InstallMods(mods); };
         app.Run(launcher.Window);
     }
 }
@@ -164,6 +168,7 @@ partial class BluLauncher
         F<RadioButton>("TabTools").Checked += delegate { ShowPage(2); };
         F<RadioButton>("TabRuns").Checked += delegate { ShowPage(3); };
         On("AddDllButton", AddDll);
+        var modsPage = F<FrameworkElement>("ModsPage"); modsPage.AllowDrop = true; modsPage.Drop += DropOnMods; modsPage.DragOver += DragOverMods;
         On("OpenModsButton", OpenModsFolder);
         On("RefreshModsButton", ListMods);
         filesOn.Checked += delegate { SetFiles(true); };
@@ -220,7 +225,7 @@ partial class BluLauncher
 
     void ShowFgNote() { fgNote.Visibility = V(fgBox) != "off" ? Visibility.Visible : Visibility.Collapsed; }
 
-    void Tab(int index) { F<RadioButton>(new[] { "TabActivity", "TabMods", "TabTools", "TabRuns" }[index]).IsChecked = true; }
+    internal void Tab(int index) { F<RadioButton>(new[] { "TabActivity", "TabMods", "TabTools", "TabRuns" }[index]).IsChecked = true; }
 
     // The embedded game shares the page area with the tabs, so it shows on Activity only;
     // on Mods, Runs or Tools it is hidden (the game keeps running) and comes back on Activity.
@@ -774,113 +779,6 @@ partial class BluLauncher
     {
         try { return Directory.Exists(shaderDir) ? Directory.EnumerateFiles(shaderDir, "*", SearchOption.AllDirectories).Count() : 0; }
         catch { return -1; }
-    }
-
-    // ---------------------------------------------------------------- mods
-
-    // Two kinds, both read by blu.exe at each start:
-    // - DLL mods: mods\*.dll are loaded into the game process (blu play.rs load_mods). Off here: renamed *.dll.off.
-    // - File mods: mods\files is laid out as the game's package; a file there replaces the game's file at the same
-    //   path (blu-hle files.rs). Off here: the folder renamed files.off.
-    string FilesDir { get { return Path.Combine(modsDir, "files"); } }
-    string FilesOffDir { get { return Path.Combine(modsDir, "files.off"); } }
-
-    void ListMods()
-    {
-        listingMods = true;
-        try
-        {
-            dllPanel.Children.Clear();
-            if (Directory.Exists(modsDir))
-            {
-                foreach (var f in Directory.GetFiles(modsDir, "*.dll").OrderBy(x => x)) AddDllRow(Path.GetFileName(f), true);
-                foreach (var f in Directory.GetFiles(modsDir, "*.dll.off").OrderBy(x => x)) { var n = Path.GetFileName(f); AddDllRow(n.Substring(0, n.Length - 4), false); }
-            }
-            if (dllPanel.Children.Count == 0)
-                dllPanel.Children.Add(new TextBlock { Text = "None yet. Add DLL..., or drop .dll files in the mods folder.", Foreground = Dim, Margin = new Thickness(0, 6, 0, 6) });
-
-            bool on = Directory.Exists(FilesDir), off = !on && Directory.Exists(FilesOffDir);
-            filesOn.IsChecked = on || !off;
-            var dir = on ? FilesDir : off ? FilesOffDir : null;
-            var lines = new List<string>();
-            if (dir != null)
-            {
-                var all = Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Take(1001).ToList();
-                foreach (var f in all.Take(1000))
-                {
-                    long size = new FileInfo(f).Length;
-                    lines.Add(string.Format("{0,-60} {1,10}", f.Substring(dir.Length + 1), size >= 1 << 20 ? (size / 1048576.0).ToString("N1") + " MB" : (size / 1024.0).ToString("N0") + " KB"));
-                }
-                if (all.Count > 1000) lines.Add("... and more");
-            }
-            fileList.Text = lines.Count > 0 ? string.Join("\r\n", lines) : "None yet.";
-        }
-        catch (Exception ex) { Say("Mods not listed: " + ex.Message, Yellow); }
-        finally { listingMods = false; }
-    }
-
-    void AddDllRow(string name, bool on)
-    {
-        var c = new CheckBox { Content = name, IsChecked = on };
-        c.Checked += delegate { SetDll(name, true); };
-        c.Unchecked += delegate { SetDll(name, false); };
-        dllPanel.Children.Add(c);
-    }
-
-    void SetDll(string name, bool on)
-    {
-        if (listingMods) return;
-        string dll = Path.Combine(modsDir, name), off = dll + ".off";
-        try
-        {
-            if (on && File.Exists(off)) File.Move(off, dll);
-            else if (!on && File.Exists(dll)) File.Move(dll, off);
-            Say(string.Format("Mod {0} {1} from the next start.", name, on ? "on" : "off"), Dim);
-        }
-        catch (Exception ex) { Say("Could not change " + name + ": " + ex.Message, Yellow); ListMods(); }
-    }
-
-    void SetFiles(bool on)
-    {
-        if (listingMods) return;
-        try
-        {
-            if (on && Directory.Exists(FilesOffDir) && !Directory.Exists(FilesDir)) Directory.Move(FilesOffDir, FilesDir);
-            else if (!on && Directory.Exists(FilesDir) && !Directory.Exists(FilesOffDir)) Directory.Move(FilesDir, FilesOffDir);
-            Say("File mods " + (on ? "on" : "off") + " from the next start.", Dim);
-        }
-        catch (Exception ex) { Say("Could not switch file mods: " + ex.Message, Yellow); ListMods(); }
-    }
-
-    void AddDll()
-    {
-        var d = new Microsoft.Win32.OpenFileDialog { Filter = "Mod DLL (*.dll)|*.dll", Title = "A mod DLL to load into the game", Multiselect = true };
-        if (d.ShowDialog(Window) != true) return;
-        try
-        {
-            Directory.CreateDirectory(modsDir);
-            foreach (var f in d.FileNames)
-            {
-                // A mod that is there already is replaced where it is, so one that was off stays off.
-                var to = Path.Combine(modsDir, Path.GetFileName(f));
-                bool off = File.Exists(to + ".off") && !File.Exists(to), had = off || File.Exists(to);
-                File.Copy(f, off ? to + ".off" : to, true);
-                Say((had ? "Mod replaced" + (off ? " (still off): " : ": ") : "Mod added: ") + Path.GetFileName(f), Green);
-            }
-        }
-        catch (Exception ex) { Say("Mod not added: " + ex.Message, Yellow); }
-        ListMods();
-    }
-
-    void OpenModsFolder()
-    {
-        try
-        {
-            Directory.CreateDirectory(modsDir);
-            if (!Directory.Exists(FilesOffDir)) Directory.CreateDirectory(FilesDir);
-            Process.Start("explorer.exe", "\"" + modsDir + "\"");
-        }
-        catch (Exception ex) { Say("Mods folder not opened: " + ex.Message, Yellow); }
     }
 
     // ---------------------------------------------------------------- tools
