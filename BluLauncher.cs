@@ -441,6 +441,9 @@ partial class BluLauncher
         // Series S with frame generation: textures get 72% of the card's room, not 80%. Runs smooth-room72-* against
         // sb-smooth-* (2026-12-02): about 30 frames rendered against 28, 7.9 GB at most against 8.5, stutters alike.
         if (V(consoleBox) == "Series S" && V(fgBox) != "off") a.Append(" --set BLU_TEXTURE_ROOM_PERCENT=72");
+        // Four 15-minute release runs on the repaired queue (a6ddb74b) had no device loss, including Sharp + FG 2x.
+        // Keep the measured Series S + frame-generation preset's 4 MiB upload queue enabled.
+        if (V(consoleBox) == "Series S" && V(fgBox) != "off") a.Append(" --set BLU_UPLOAD_QUEUE=4");
         if (V(workersBox) != "auto") a.Append(" --set BLU_PIPELINE_WORKERS=" + V(workersBox));
         foreach (var line in extraBox.Text.Split('\n'))
         {
