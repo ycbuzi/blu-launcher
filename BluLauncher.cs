@@ -880,8 +880,30 @@ partial class BluLauncher
         return found;
     }
 
-    static IntPtr FindVisibleGameWindow(int pid)
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, System.Text.StringBuilder text, int size);
+
+    // The window blu.exe presents to: it puts "BLU-NVIDIA" (fps, frame time) in that window's
+    // title once frames are shown, whether that is the title's own window or blu's "BLU" one.
+    static IntPtr FindPresentingWindow(int pid)
     {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows(delegate(IntPtr hwnd, IntPtr parameter) {
+            uint ownerPid;
+            GetWindowThreadProcessId(hwnd, out ownerPid);
+            if (ownerPid != (uint)pid || !IsWindowVisible(hwnd)) return true;
+            var text = new System.Text.StringBuilder(256);
+            GetWindowText(hwnd, text, text.Capacity);
+            if (text.ToString().Contains("BLU-NVIDIA")) { found = hwnd; return false; }
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    // Xbox runs: only the window blu presents to. Embedding the title's window before blu's
+    // swap chain exists hides it from blu, which then opens a second window of its own.
+    IntPtr FindVisibleGameWindow(int pid)
+    {
+        if (!IsPs5) return FindPresentingWindow(pid);
         IntPtr blu = FindBluWindow(pid);
         if (blu != IntPtr.Zero) return blu;
         IntPtr best = IntPtr.Zero;
