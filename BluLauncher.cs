@@ -79,6 +79,7 @@ partial class BluLauncher
     EmbeddedGameHost embeddedGameHost;
     IntPtr embeddedWindow, embeddedParent;
     long embeddedStyle;
+    WindowRect embeddedRect;     // where the embedded window was before, for giving it back
     bool embeddedOptOut;
     int shadersAtStart = -1, tick;
     readonly List<double> fpsRecent = new List<double>();
@@ -856,8 +857,33 @@ partial class BluLauncher
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint command);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out WindowRect rect);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int size);
+
+    static string ClassOf(IntPtr hwnd)
+    {
+        var name = new System.Text.StringBuilder(64);
+        GetClassName(hwnd, name, name.Capacity);
+        return name.ToString();
+    }
+
+    // blu.exe draws the game into its own window (class "BLU"). The title's own window
+    // (e.g. "Americas") can appear first and stays blank, so blu's window always wins.
+    static IntPtr FindBluWindow(int pid)
+    {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows(delegate(IntPtr hwnd, IntPtr parameter) {
+            uint ownerPid;
+            GetWindowThreadProcessId(hwnd, out ownerPid);
+            if (ownerPid == (uint)pid && IsWindowVisible(hwnd) && ClassOf(hwnd) == "BLU") { found = hwnd; return false; }
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
     static IntPtr FindVisibleGameWindow(int pid)
     {
+        IntPtr blu = FindBluWindow(pid);
+        if (blu != IntPtr.Zero) return blu;
         IntPtr best = IntPtr.Zero;
         long bestArea = 0;
         IntPtr ownedFallback = IntPtr.Zero;
@@ -886,6 +912,14 @@ partial class BluLauncher
         if (embeddedOptOut) return;
         // A splash window that closed: let go of it, so the game's real window is embedded next.
         if (embeddedWindow != IntPtr.Zero && !IsWindow(embeddedWindow)) { embeddedWindow = IntPtr.Zero; embeddedParent = IntPtr.Zero; }
+        // The title's blank window was embedded before blu's appeared: give it back where it
+        // was and embed blu's window instead.
+        if (embeddedWindow != IntPtr.Zero && gamePid != 0 && ClassOf(embeddedWindow) != "BLU" && FindBluWindow(gamePid) != IntPtr.Zero) {
+            SetParent(embeddedWindow, embeddedParent);
+            SetWindowLongPtr(embeddedWindow, -16, new IntPtr(embeddedStyle));
+            SetWindowPos(embeddedWindow, IntPtr.Zero, embeddedRect.Left, embeddedRect.Top, embeddedRect.Right - embeddedRect.Left, embeddedRect.Bottom - embeddedRect.Top, 0x0014);
+            embeddedWindow = IntPtr.Zero; embeddedParent = IntPtr.Zero;
+        }
         if (embeddedWindow != IntPtr.Zero) { ResizeEmbeddedWindow(); return; }
         if (gamePid == 0) return;
         ShowEmbed(true);
@@ -893,6 +927,7 @@ partial class BluLauncher
         IntPtr gameWindow = FindVisibleGameWindow(gamePid);
         if (gameWindow == IntPtr.Zero || gameWindow == new WindowInteropHelper(Window).Handle) return;
         long style = GetWindowLongPtr(gameWindow, -16).ToInt64();
+        GetWindowRect(gameWindow, out embeddedRect);
         SetWindowLongPtr(gameWindow, -16, new IntPtr((style & ~0x80CF0000L) | 0x50000000L));
         SetLastError(0);
         IntPtr parent = SetParent(gameWindow, embeddedGameHost.HostHandle);
