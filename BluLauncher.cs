@@ -469,6 +469,9 @@ partial class BluLauncher
         try { psi = LaunchSettings(); }
         catch (Exception ex) { Banner(Red, ex.Message); return; }
         if (!TakeGameSlot()) return;
+        // Xbox: blu keeps the game's window off the screen until it is embedded here, so it is never
+        // seen loading outside the launcher (Detach still brings it out).
+        if (!IsPs5) psi.EnvironmentVariables["BLU_WINDOW_START_HIDDEN"] = "1";
         runPs5 = IsPs5;
         SaveSettings();
         logBox.Document.Blocks.Clear(); said.Clear(); fpsRecent.Clear(); Banner(null, null);
@@ -984,6 +987,9 @@ partial class BluLauncher
         if (embeddedWindow != IntPtr.Zero) {
             SetParent(embeddedWindow, embeddedParent);
             SetWindowLongPtr(embeddedWindow, -16, new IntPtr(embeddedStyle));
+            // A window blu started hidden has no taskbar button (tool window): give it one when popped out.
+            long ex = GetWindowLongPtr(embeddedWindow, -20).ToInt64();
+            SetWindowLongPtr(embeddedWindow, -20, new IntPtr((ex & ~0x80L) | 0x40000L));
             SetWindowPos(embeddedWindow, IntPtr.Zero, 80, 80, 1280, 720, 0x0060);
         }
         embeddedWindow = IntPtr.Zero;
