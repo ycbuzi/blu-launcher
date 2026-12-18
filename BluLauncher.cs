@@ -81,6 +81,9 @@ partial class BluLauncher
     long embeddedStyle;
     WindowRect embeddedRect;     // where the embedded window was before, for giving it back
     bool embeddedOptOut;
+    bool viseRun, ownedPane;
+    long paneExStyle;
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
     int shadersAtStart = -1, tick;
     readonly List<double> fpsRecent = new List<double>();
     readonly HashSet<string> said = new HashSet<string>();
@@ -131,6 +134,8 @@ partial class BluLauncher
         embeddedGameHost = new EmbeddedGameHost();
         F<Panel>("EmbeddedGameHostPanel").Children.Add(embeddedGameHost);
         embeddedGameHost.SizeChanged += delegate { ResizeEmbeddedWindow(); };
+        Window.LocationChanged += delegate { if (ownedPane) ResizeEmbeddedWindow(); };
+        Window.StateChanged += delegate { if (ownedPane) ResizeEmbeddedWindow(); };
         On("DetachGameButton", () => { embeddedOptOut = true; DetachEmbeddedWindow(); });
 
         // Window frame: own title bar buttons; the acrylic backdrop, dark frame and rounded corners come from Windows.
@@ -250,6 +255,7 @@ partial class BluLauncher
         shownPage = index;
         for (int i = 0; i < pages.Length; i++) pages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
         ShowEmbed(gameEmbedding);
+        if (ownedPane) ResizeEmbeddedWindow();
         if (index == 0 && embeddedWindow != IntPtr.Zero) Window.Dispatcher.BeginInvoke(new Action(ResizeEmbeddedWindow), System.Windows.Threading.DispatcherPriority.Loaded);
         if (index == 1) ListMods();
         if (index == 3) ListRuns();
@@ -475,6 +481,7 @@ partial class BluLauncher
         // seen loading outside the launcher (Detach still brings it out).
         if (!IsPs5) psi.EnvironmentVariables["BLU_WINDOW_START_HIDDEN"] = "1";
         runPs5 = IsPs5;
+        viseRun = !runPs5 && psi.FileName == Path.Combine(ViseDir, "blu.exe");
         SaveSettings();
         logBox.Document.Blocks.Clear(); said.Clear(); fpsRecent.Clear(); Banner(null, null);
         logPath = null; logPos = 0; gamePid = 0; framesAt = null; windowAt = null; cardOverSince = null; cardWarned = false; window = IntPtr.Zero; madeBorderless = false;
@@ -584,7 +591,7 @@ partial class BluLauncher
         {
             try { memValue.Text = string.Format("{0:N1} GB", Process.GetProcessById(gamePid).PrivateMemorySize64 / 1073741824.0); } catch { }
             TryEmbedWindow();
-            if (!runPs5 && On(borderlessBox)) MaybeBorderless();
+            if (!runPs5 && !ownedPane && On(borderlessBox)) MaybeBorderless();
         }
         else if (embeddedWindow != IntPtr.Zero) { DetachEmbeddedWindow(); embeddedOptOut = false; }
         if (tick % 10 == 0 && shadersAtStart >= 0 && live) shaderValue.Text = (CountShaders() - shadersAtStart).ToString("N0");
@@ -850,7 +857,7 @@ partial class BluLauncher
         public ulong TotalPhys, AvailPhys, TotalPageFile, AvailPageFile, TotalVirtual, AvailVirtual, AvailExtended;
     }
     [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx([In, Out] MemoryStatus status);
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetWindowLongPtr(IntPtr h, int index, IntPtr value);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)] static extern IntPtr SetWindowLongPtr(IntPtr h, int index, IntPtr value);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr h, int index);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetParent(IntPtr child, IntPtr parent);
@@ -940,10 +947,10 @@ partial class BluLauncher
     {
         if (embeddedOptOut) return;
         // A splash window that closed: let go of it, so the game's real window is embedded next.
-        if (embeddedWindow != IntPtr.Zero && !IsWindow(embeddedWindow)) { embeddedWindow = IntPtr.Zero; embeddedParent = IntPtr.Zero; }
+        if (embeddedWindow != IntPtr.Zero && !IsWindow(embeddedWindow)) { embeddedWindow = IntPtr.Zero; embeddedParent = IntPtr.Zero; ownedPane = false; }
         // The title's blank window was embedded before blu's appeared: give it back where it
         // was and embed blu's window instead.
-        if (embeddedWindow != IntPtr.Zero && gamePid != 0 && ClassOf(embeddedWindow) != "BLU" && FindBluWindow(gamePid) != IntPtr.Zero) {
+        if (!ownedPane && embeddedWindow != IntPtr.Zero && gamePid != 0 && ClassOf(embeddedWindow) != "BLU" && FindBluWindow(gamePid) != IntPtr.Zero) {
             SetParent(embeddedWindow, embeddedParent);
             SetWindowLongPtr(embeddedWindow, -16, new IntPtr(embeddedStyle));
             SetWindowPos(embeddedWindow, IntPtr.Zero, embeddedRect.Left, embeddedRect.Top, embeddedRect.Right - embeddedRect.Left, embeddedRect.Bottom - embeddedRect.Top, 0x0014);
@@ -957,6 +964,23 @@ partial class BluLauncher
         if (gameWindow == IntPtr.Zero || gameWindow == new WindowInteropHelper(Window).Handle) return;
         long style = GetWindowLongPtr(gameWindow, -16).ToInt64();
         GetWindowRect(gameWindow, out embeddedRect);
+        // VISE enumerates foreground top-level windows and excludes child and tool windows.
+        // Keep the game owned by BLU and aligned to the host's physical screen rectangle.
+        if (viseRun) {
+            SetLastError(0);
+            var priorOwner = SetWindowLongPtr(gameWindow, -8, new WindowInteropHelper(Window).Handle);
+            if (priorOwner == IntPtr.Zero && Marshal.GetLastWin32Error() != 0) return;
+            embeddedParent = priorOwner;
+            embeddedStyle = style;
+            paneExStyle = GetWindowLongPtr(gameWindow, -20).ToInt64();
+            SetWindowLongPtr(gameWindow, -20, new IntPtr(paneExStyle & ~0x08240080L));
+            SetWindowLongPtr(gameWindow, -16, new IntPtr((style & ~0x40CF0000L) | 0x80000000L));
+            embeddedWindow = gameWindow;
+            ownedPane = true;
+            ResizeEmbeddedWindow();
+            if (shownPage == 0 && Window.IsActive) SetForegroundWindow(gameWindow);
+            return;
+        }
         SetWindowLongPtr(gameWindow, -16, new IntPtr((style & ~0x80CF0000L) | 0x50000000L));
         SetLastError(0);
         IntPtr parent = SetParent(gameWindow, embeddedGameHost.HostHandle);
@@ -975,6 +999,19 @@ partial class BluLauncher
     void ResizeEmbeddedWindow()
     {
         if (embeddedWindow == IntPtr.Zero || embeddedGameHost == null || embeddedGameHost.HostHandle == IntPtr.Zero) return;
+        if (ownedPane) {
+            WindowRect box;
+            if (shownPage != 0 || Window.WindowState == WindowState.Minimized || !embeddedGameHost.IsVisible ||
+                !GetWindowRect(embeddedGameHost.HostHandle, out box) || box.Right <= box.Left || box.Bottom <= box.Top) {
+                SetWindowPos(embeddedWindow, IntPtr.Zero, 0, 0, 0, 0, 0x0097);
+                return;
+            }
+            WindowRect current;
+            if (IsWindowVisible(embeddedWindow) && GetWindowRect(embeddedWindow, out current) &&
+                current.Left == box.Left && current.Top == box.Top && current.Right == box.Right && current.Bottom == box.Bottom) return;
+            SetWindowPos(embeddedWindow, IntPtr.Zero, box.Left, box.Top, box.Right-box.Left, box.Bottom-box.Top, 0x0074);
+            return;
+        }
         double scaleX = 1.0, scaleY = 1.0;
         var source = PresentationSource.FromVisual(embeddedGameHost);
         if (source != null && source.CompositionTarget != null) {
@@ -989,7 +1026,10 @@ partial class BluLauncher
     void DetachEmbeddedWindow()
     {
         if (embeddedWindow != IntPtr.Zero) {
-            SetParent(embeddedWindow, embeddedParent);
+            if (ownedPane) {
+                SetWindowLongPtr(embeddedWindow, -8, embeddedParent);
+                SetWindowLongPtr(embeddedWindow, -20, new IntPtr(paneExStyle));
+            } else SetParent(embeddedWindow, embeddedParent);
             SetWindowLongPtr(embeddedWindow, -16, new IntPtr(embeddedStyle));
             // A window blu started hidden has no taskbar button (tool window): give it one when popped out.
             long ex = GetWindowLongPtr(embeddedWindow, -20).ToInt64();
@@ -998,6 +1038,7 @@ partial class BluLauncher
         }
         embeddedWindow = IntPtr.Zero;
         embeddedParent = IntPtr.Zero;
+        ownedPane = false;
         ShowEmbed(false);
     }
 
