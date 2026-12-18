@@ -57,7 +57,7 @@ partial class BluLauncher
         AddPsField("ANYPS5_UPSCALER", "Upscaler", "Experimental FSR 1 style directional 12-tap scaling. DLSS has its own setting below.", "Bilinear", "FSR 1 (experimental)");
         AddPsField("ANYPS5_DLSS", "DLSS", "NVIDIA DLSS through Streamline. Needs AnyPS5 libs built with DLSS (feat/pssr-dlss).", "Off", "Quality", "Balanced", "Performance", "DLAA");
         AddPsField("ANYPS5_STREAMLINE_DIR", "DLSS files folder", "Folder with sl.interposer.dll, sl.common.dll, sl.dlss.dll and nvngx_dlss.dll. Blank uses streamline beside the executable.");
-        AddPsSlider("ANYPS5_SHARPNESS", "Sharpness", "RCAS sharpness from 0 (off) to 1 (maximum).", 0.0, 1.0, 0.1);
+        AddPsSlider("ANYPS5_SHARPNESS", "Sharpness", "FSR sharpness from 0 (softest) to 1 (maximum). Only applies when upscaling.", 0.0, 1.0, 0.1);
         AddPsField("ANYPS5_FPS_LIMIT", "FPS cap", "0 disables the cap; otherwise use 10 to 1000.");
         AddPsField("ANYPS5_WINDOW_SIZE", "Window size", "Optional WIDTHxHEIGHT, for example 1920x1080.");
         AddPsField("ANYPS5_WINDOW_MODE", "Window mode", "Choose a normal window, borderless full screen or exclusive full screen.", "Default", "windowed", "borderless", "fullscreen");
@@ -329,6 +329,15 @@ partial class BluLauncher
             if (entry.Key == "ANYPS5_SHARPNESS" && value == "0.0") continue;
             if (entry.Key == "ANYPS5_UPSCALER" && value == "bilinear") continue;
             info.EnvironmentVariables[entry.Key] = value;
+        }
+        // AnyPS5 Vulkan presentation uses its own FSR switch and RCAS attenuation
+        // in stops. Keep the older presentation options for existing builds.
+        if (info.EnvironmentVariables["ANYPS5_UPSCALER"] == "fsr1")
+        {
+            var strength = ((Slider)psOptions["ANYPS5_SHARPNESS"]).Value;
+            info.EnvironmentVariables["ANYPS5_UPSCALE"] = "fsr";
+            info.EnvironmentVariables["ANYPS5_FSR_SHARPNESS"] =
+                (2.0 * (1.0 - strength)).ToString("0.0", CultureInfo.InvariantCulture);
         }
         foreach (string raw in psExtra.Text.Split('\n')) {
             string line = raw.Trim();
