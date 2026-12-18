@@ -173,6 +173,8 @@ partial class BluLauncher
         On("OpenModsButton", OpenModsFolder);
         On("RefreshModsButton", ListMods);
         On("AllModsButton", ToggleAllMods);
+        On("ViseButton", ChangeVise);
+        On("ViseFolder", () => OpenFolder(ViseDir));
         On("CopyGameFileButton", CopyGameFile);
         On("ExportModsButton", ExportMods);
         filesOn.Checked += delegate { SetFiles(true); };
@@ -455,7 +457,7 @@ partial class BluLauncher
         return a.ToString();
     }
 
-    void ShowCommand() { commandBox.Text = "\"" + runner + "\" " + Args(); }
+    void ShowCommand() { commandBox.Text = "\"" + XboxRunner + "\" " + Args(); }
 
     // ---------------------------------------------------------------- play / stop
 
@@ -513,6 +515,8 @@ partial class BluLauncher
             started.StandardInput.Close();
             started.BeginOutputReadLine(); started.BeginErrorReadLine();
             logPath = path; gamePid = started.Id;
+            if (!IsPs5 && psi.FileName == Path.Combine(ViseDir, "blu.exe"))
+                Say("VISE runner selected. Runtime log: " + Path.Combine(ViseDir, "vise.log"), Dim);
             Say("Started: " + psi.FileName + " " + psi.Arguments, Blue);
             if (runPs5)
             {

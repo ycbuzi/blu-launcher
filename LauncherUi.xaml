@@ -516,6 +516,8 @@
                 <TextBlock x:Name="DllTitle" Text="DLL mods" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 <TextBlock x:Name="DllSub" Text="  code mods, scripts" Foreground="{StaticResource Dim}" VerticalAlignment="Center"/>
                 <Button x:Name="AddDllButton" Style="{StaticResource Btn}" DockPanel.Dock="Right" HorizontalAlignment="Right" Margin="0" Content="Add mod..."/>
+                <Button x:Name="ViseButton" Style="{StaticResource Btn}" DockPanel.Dock="Right" Content="Add VISE..." ToolTip="VISE 0.8.0 for Xbox 1.0.2.1 offline story mode. Click to import or toggle for the next launch."/>
+                <Button x:Name="ViseFolder" Style="{StaticResource Btn}" HorizontalAlignment="Right" Content="VISE folder" ToolTip="Plugins, scripts, configuration and vise.log"/>
               </DockPanel>
               <Border x:Name="DllBox" Grid.Row="2" Background="#28070910" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="12" Padding="14,8">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="DllPanel"/></ScrollViewer>

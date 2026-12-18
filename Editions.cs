@@ -294,11 +294,21 @@ partial class BluLauncher
     ProcessStartInfo LaunchSettings()
     {
         var dir = Path.GetDirectoryName(Path.GetFullPath(GamePath));
-        var info = new ProcessStartInfo(IsPs5 ? Path.GetFullPath(GamePath) : runner, IsPs5 ? "" : Args()) {
+        var info = new ProcessStartInfo(IsPs5 ? Path.GetFullPath(GamePath) : XboxRunner, IsPs5 ? "" : Args()) {
             WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true
         };
-        if (!IsPs5) return info;
+        if (!IsPs5) {
+            if (ViseOn) {
+                var config = new System.Xml.XmlDocument { XmlResolver = null };
+                config.Load(Path.Combine(dir, "MicrosoftGame.config"));
+                if (!Path.GetFileName(GamePath).Equals("game_scarlett_master.exe", StringComparison.OrdinalIgnoreCase)
+                    || config.SelectSingleNode("/Game/Identity[@Version='1.0.2.1']") == null)
+                    throw new IOException("VISE requires the Xbox game build 1.0.2.1. Turn it off for other games.");
+                ValidateVise(ViseDir, runner);
+            }
+            return info;
+        }
         if (!Directory.Exists(Path.Combine(dir, "app0")) || !File.Exists(Path.Combine(dir, @"libs\libkernel.prx")))
             throw new IOException("Choose the staged AnyPS5 executable beside app0 and libs (including libkernel.prx).");
         foreach (var entry in psOptions) {

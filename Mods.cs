@@ -37,6 +37,7 @@ partial class BluLauncher
 
     void ListMods()
     {
+        ShowVise();
         listingMods = true;
         try
         {
@@ -308,6 +309,7 @@ partial class BluLauncher
                 foreach (var name in File.ReadAllLines(AllOffList).Where(l => l.Trim().Length > 0))
                 {
                     if (name == "files") { if (Directory.Exists(FilesOffDir) && !Directory.Exists(FilesDir)) { Directory.Move(FilesOffDir, FilesDir); n++; } continue; }
+                    if (name == "VISE") { n++; continue; }
                     string dll = Path.Combine(modsDir, Path.GetFileName(name)), off = dll + ".off";
                     if (File.Exists(off) && !File.Exists(dll)) { File.Move(off, dll); n++; }
                 }
@@ -317,6 +319,7 @@ partial class BluLauncher
             else
             {
                 var was = new List<string>();
+                if (ViseOn) was.Add("VISE");
                 if (!IsPs5) foreach (var f in Directory.GetFiles(modsDir, "*.dll")) { File.Move(f, f + ".off"); was.Add(Path.GetFileName(f)); }
                 if (Directory.Exists(FilesDir) && !Directory.Exists(FilesOffDir) && Directory.EnumerateFileSystemEntries(FilesDir).Any()) { Directory.Move(FilesDir, FilesOffDir); was.Add("files"); }
                 if (was.Count == 0) { Say("No mod is on.", Dim); return; }
@@ -325,6 +328,7 @@ partial class BluLauncher
             }
         }
         catch (Exception ex) { Say("Mods not switched: " + ex.Message, Yellow); }
+        ShowCommand();
         ListMods();
     }
 
@@ -359,6 +363,8 @@ partial class BluLauncher
             {
                 Directory.CreateDirectory(modsDir);
                 var ext = Path.GetExtension(p).ToLowerInvariant();
+                if (Directory.Exists(p) && File.Exists(Path.Combine(p, "vise-bundle.json")))
+                    throw new IOException("Use Add VISE with the original Windows ZIP.");
                 if (Directory.Exists(p)) files += CopyTree(p, FilesTarget);
                 else if (ext == ".dll" && IsPs5) skipped.Add(Path.GetFileName(p) + " (DLL mods are Xbox only)");
                 else if (ext == ".dll") InstallDll(p, Path.GetFileName(p), null);
@@ -405,6 +411,12 @@ partial class BluLauncher
         using (var a = ZipFile.OpenRead(zip))
         {
             var entries = a.Entries.Where(e => e.Name.Length > 0).ToList();
+            if (entries.Any(e => e.Name.Equals("vise-bundle.json", StringComparison.OrdinalIgnoreCase))) {
+                if (IsPs5 || Running()) throw new IOException("Select Xbox with the game stopped to add VISE.");
+                StageVise(zip, runner, ViseDir);
+                Say("VISE installed. Click VISE: Off to enable it.", Green);
+                return 0;
+            }
             string top = null;
             var firsts = entries.Select(e => e.FullName.Replace('/', '\\')).Select(x => x.Contains("\\") ? x.Substring(0, x.IndexOf('\\') + 1) : "").Distinct().ToList();
             if (firsts.Count == 1 && firsts[0].Length > 0) top = firsts[0];
