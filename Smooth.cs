@@ -65,6 +65,17 @@ static class SmoothMotion
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int GetSet(IntPtr session, IntPtr profile, uint id, ref Setting setting);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int SetSet(IntPtr session, IntPtr profile, ref Setting setting);
 
+    // Extended DRS entry points used by NVIDIA Profile Inspector for unnamed settings.
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int ReadExtended(IntPtr s, IntPtr p, uint id, ref Setting value, ref uint flags);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int WriteExtended(IntPtr s, IntPtr p, ref Setting value, uint x, uint y);
+
+    static int Write(IntPtr s, IntPtr p, ref Setting value)
+    {
+        return Query(0x8A2CF5F5) != IntPtr.Zero
+            ? Fn<WriteExtended>(0x8A2CF5F5)(s, p, ref value, 0, 0)
+            : Fn<SetSet>(0x577DD202)(s, p, ref value);
+    }
+
     static T Fn<T>(uint id)
     {
         var p = Query(id);
@@ -106,7 +117,10 @@ static class SmoothMotion
     static uint? Read(IntPtr s, IntPtr profile, uint id)
     {
         var v = new Setting { Version = Ver<Setting>(1) };
-        int r = Fn<GetSet>(0x73BF8338)(s, profile, id, ref v);
+        uint flags = 0;
+        int r = Query(0xEA99498D) != IntPtr.Zero
+            ? Fn<ReadExtended>(0xEA99498D)(s, profile, id, ref v, ref flags)
+            : Fn<GetSet>(0x73BF8338)(s, profile, id, ref v);
         if (r == SettingNotFound) return null;
         Check(r, "Reading setting " + id.ToString("X8"));
         return v.CurrentValue;
@@ -134,7 +148,7 @@ static class SmoothMotion
     public static string Set(string exePath, bool on, uint api)
     {
         var exe = Path.GetFileName(exePath).ToLowerInvariant();
-        return WithSession(s => {
+        string report = WithSession(s => {
             string name;
             var p = AppProfile(s, exe, out name);
             if (p == IntPtr.Zero)
@@ -148,18 +162,22 @@ static class SmoothMotion
                 var app = new App { Version = Ver<App>(2), AppName = exe };
                 Check(Fn<NewApp>(0x4347A9DE)(s, p, ref app), "Adding " + exe + " to " + name);
             }
-            var set = Fn<SetSet>(0x577DD202);
             var v = new Setting { Version = Ver<Setting>(1), Id = EnableId, CurrentValue = on ? 1u : 0u };
-            Check(set(s, p, ref v), "Setting Smooth Motion");
-            if (on)
+            Check(Write(s, p, ref v), "Setting Smooth Motion");
+            // An absent mask allows all APIs. Preserve it and any existing allowed bits.
+            var apis = on ? Read(s, p, ApisId) : null;
+            if (apis.HasValue && (apis.Value & api) == 0)
             {
-                var apis = Read(s, p, ApisId) ?? 0;
-                var a = new Setting { Version = Ver<Setting>(1), Id = ApisId, CurrentValue = apis | api };
-                Check(set(s, p, ref a), "Allowing the game's graphics API");
+                var a = new Setting { Version = Ver<Setting>(1), Id = ApisId, CurrentValue = apis.Value | api };
+                Check(Write(s, p, ref a), "Allowing the game's graphics API");
             }
             Check(Fn<OnSession>(0xFCBC7E14)(s), "Saving driver settings");
             return "Smooth Motion " + (on ? "on" : "off") + " for " + exe + " (driver profile \"" + name + "\").";
         });
+        string savedProfile;
+        if (IsOn(exePath, api, out savedProfile) != on)
+            throw new InvalidOperationException("NVIDIA did not retain the requested Smooth Motion setting for " + exe + ".");
+        return report;
     }
 
     // Runs this exe elevated to make the change; Windows asks first. Returns the exit code (0 done), or -1 if declined.

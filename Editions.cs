@@ -227,8 +227,10 @@ partial class BluLauncher
         System.Threading.ThreadPool.QueueUserWorkItem(delegate {
             int code = SmoothMotion.SetElevated(exe, on, SmoothMotion.Vulkan);
             Window.Dispatcher.BeginInvoke(new Action(() => {
-                Say(code == -1 ? "Smooth Motion not changed: Windows' administrator question was declined." : SmoothMotion.LastReport(), code == 0 ? Green : Yellow);
+                var report = code == -1 ? "Smooth Motion not changed. Windows permission declined." : SmoothMotion.LastReport();
+                Say(report, code == 0 ? Green : Yellow);
                 ShowSmooth();
+                if (code != 0 && psGame.Text.Trim() == exe) smoothNote.Text = report;
             }));
         });
     }
