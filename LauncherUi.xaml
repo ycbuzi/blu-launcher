@@ -452,7 +452,7 @@
             </StackPanel>
             <StackPanel x:Name="PsSettings" Visibility="Collapsed">
               <TextBlock Style="{StaticResource Head}" Text="AnyPS5"/>
-              <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Text="Experimental boot. The latest tested build reached shader compilation and stopped before gameplay."/>
+              <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Text="The game can stay black for several minutes during startup. Wait for Continue, then press Cross (A on Xbox). If the picture fills only the top left, use Fit quarter image."/>
               <TextBlock Style="{StaticResource RowLabel}" Text="Game executable"/>
               <DockPanel><Button x:Name="PsBrowse" DockPanel.Dock="Right" Style="{StaticResource Btn}" Margin="8,0,0,0" Content="Browse"/>
                 <TextBox x:Name="PsGame"/></DockPanel>
@@ -611,6 +611,7 @@
             <DockPanel Grid.Row="0" Margin="4,0,4,8" LastChildFill="False">
               <TextBlock Text="Game window" Foreground="{StaticResource Dim}" VerticalAlignment="Center"/>
               <Button x:Name="DetachGameButton" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Detach" Padding="12,5" ToolTip="Return the game to its own window."/>
+              <Button x:Name="PsZoomButton" DockPanel.Dock="Right" Style="{StaticResource Btn}" Visibility="Collapsed" Margin="0,0,8,0" Padding="12,5" Content="Fit quarter image" ToolTip="Enlarge the upper-left quarter of a 16:9 AnyPS5 frame. Click again to show the whole frame."/>
             </DockPanel>
             <Grid x:Name="EmbeddedGameHostPanel" Grid.Row="1" ClipToBounds="True"/>
           </Grid>

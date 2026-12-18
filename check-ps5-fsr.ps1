@@ -25,3 +25,11 @@ $options['ANYPS5_UPSCALER'].SelectedIndex=0
 $vars=$launch.Invoke($l,$null).EnvironmentVariables
 if ($vars['ANYPS5_UPSCALE'] -or $vars['ANYPS5_FSR_SHARPNESS']) {throw 'Bilinear leaked FSR'}
 'PS5 FSR and bilinear settings passed'
+$rect=$t.GetMethod('PsQuarterRect',[Reflection.BindingFlags]'Static,NonPublic')
+foreach ($case in @(@(1280,720,0,0),@(996,768,0,-104),@(1920,900,-160,0))) {
+    $actual=$rect.Invoke($null,@($case[0],$case[1]))
+    $expected=@($case[2],$case[3],(2*$case[0]),(2*$case[1]))
+    if (($actual -join ',') -ne ($expected -join ',')) {throw "Bad fit: $actual"}
+}
+if ($null -eq $l.Window.FindName('PsZoomButton')) {throw 'Missing fit button'}
+'PS5 fit geometry passed'

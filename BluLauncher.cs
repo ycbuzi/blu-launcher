@@ -136,6 +136,12 @@ partial class BluLauncher
         embeddedGameHost.SizeChanged += delegate { ResizeEmbeddedWindow(); };
         Window.LocationChanged += delegate { if (ownedPane) ResizeEmbeddedWindow(); };
         Window.StateChanged += delegate { if (ownedPane) ResizeEmbeddedWindow(); };
+        On("PsZoomButton", () => {
+            if (!runPs5 || embeddedWindow == IntPtr.Zero || ownedPane) return;
+            psQuarter = !psQuarter;
+            F<Button>("PsZoomButton").Content = psQuarter ? "Show full frame" : "Fit quarter image";
+            ResizeEmbeddedWindow();
+        });
         On("DetachGameButton", () => { embeddedOptOut = true; DetachEmbeddedWindow(); });
 
         // Window frame: own title bar buttons; the acrylic backdrop, dark frame and rounded corners come from Windows.
@@ -241,7 +247,7 @@ partial class BluLauncher
     // The embedded game shares the page area with the tabs, so it shows on Activity only;
     // on Mods, Runs or Tools it is hidden (the game keeps running) and comes back on Activity.
     int shownPage;
-    bool gameEmbedding;
+    bool gameEmbedding, psQuarter;
 
     void ShowEmbed(bool on)
     {
@@ -481,6 +487,10 @@ partial class BluLauncher
         // seen loading outside the launcher (Detach still brings it out).
         if (!IsPs5) psi.EnvironmentVariables["BLU_WINDOW_START_HIDDEN"] = "1";
         runPs5 = IsPs5;
+        fpsValue.ToolTip = null;
+        psQuarter = false;
+        F<Button>("PsZoomButton").Content = "Fit quarter image";
+        F<Button>("PsZoomButton").Visibility = runPs5 ? Visibility.Visible : Visibility.Collapsed;
         viseRun = !runPs5 && psi.FileName == Path.Combine(ViseDir, "blu.exe");
         SaveSettings();
         logBox.Document.Blocks.Clear(); said.Clear(); fpsRecent.Clear(); Banner(null, null);
@@ -598,7 +608,15 @@ partial class BluLauncher
 
         if (live)
         {
-            if (runPs5) { if (stateValue.Text != "Compiling shaders") stateValue.Text = "AnyPS5 running"; stateValue.Foreground = Green; }
+            if (runPs5) {
+                var title = new StringBuilder(256);
+                if (embeddedWindow != IntPtr.Zero) GetWindowText(embeddedWindow, title, title.Capacity);
+                var frames = Regex.Match(title.ToString(), @"\bFPS:\s*(\d+(?:[.,]\d+)?)");
+                fpsValue.Text = frames.Success ? frames.Groups[1].Value : "-";
+                fpsValue.ToolTip = "AnyPS5 presentation rate. Includes loading screens.";
+                stateValue.Text = embeddedWindow == IntPtr.Zero && !embeddedOptOut ? "Starting" : "AnyPS5 running";
+                stateValue.Foreground = Green;
+            }
             else if (framesAt == null) { stateValue.Text = gamePid != 0 ? "Loading" : "Starting"; stateValue.Foreground = Yellow; }
             else { stateValue.Text = "Running"; stateValue.Foreground = Green; }
         }
@@ -725,7 +743,10 @@ partial class BluLauncher
     void Line(string line)
     {
         if (runPs5) {
-            if (line.Contains("[shader-disk-cache]")) stateValue.Text = "Compiling shaders";
+            if (line.Contains("[shader-disk-cache]")) {
+                var counts = Regex.Match(line, @"([0-9]+) hits, ([0-9]+) misses");
+                if (counts.Success) shaderValue.Text = counts.Groups[1].Value + " hits";
+            }
             bool fatal = line.Contains("FATAL") || line.Contains("what():") || line.Contains("unhandled exception");
             if (fatal || said.Add(line.Length > 60 ? line.Substring(0, 60) : line))
                 Say(line.Length > 400 ? line.Substring(0, 400) : line, fatal ? Red : Fore);
@@ -996,6 +1017,15 @@ partial class BluLauncher
         Say("Game window embedded in the launcher. Use Detach to pop it out.", Dim);
     }
 
+    // The guest image occupies the upper-left quarter inside a letterboxed 16:9 buffer.
+    // Double the child and offset its letterbox so the active image stays centered.
+    static int[] PsQuarterRect(int w, int h)
+    {
+        int activeW = Math.Min(w, (int)Math.Round(h * 16.0 / 9));
+        int activeH = Math.Min(h, (int)Math.Round(w * 9.0 / 16));
+        return new[] { (activeW - w) / 2, (activeH - h) / 2, w * 2, h * 2 };
+    }
+
     void ResizeEmbeddedWindow()
     {
         if (embeddedWindow == IntPtr.Zero || embeddedGameHost == null || embeddedGameHost.HostHandle == IntPtr.Zero) return;
@@ -1020,7 +1050,10 @@ partial class BluLauncher
         }
         int width = Math.Max(1, (int)(embeddedGameHost.ActualWidth * scaleX));
         int height = Math.Max(1, (int)(embeddedGameHost.ActualHeight * scaleY));
-        SetWindowPos(embeddedWindow, IntPtr.Zero, 0, 0, width, height, 0x0014);
+        if (runPs5 && psQuarter) {
+            var rect = PsQuarterRect(width, height);
+            SetWindowPos(embeddedWindow, IntPtr.Zero, rect[0], rect[1], rect[2], rect[3], 0x0014);
+        } else SetWindowPos(embeddedWindow, IntPtr.Zero, 0, 0, width, height, 0x0014);
     }
 
     void DetachEmbeddedWindow()
